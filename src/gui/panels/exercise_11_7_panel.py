@@ -20,10 +20,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.core.activity_options import activity_choices, pick_defaults
 from src.core.event_store import CASE_ID_COLUMN, ROW_ID_COLUMN, EventStore
-from src.core.ex_11_7 import run_11_7
+from src.core.ex_11_7 import ACCEPTED, CANCELLED, REFUSED, run_11_7
 from src.core.result import AnalysisResult
 from src.gui.common import PageHeader, PrimaryButton, SearchField, SecondaryButton, SectionCard
+from src.gui.common.activity_combo import ActivityCombo
 
 
 QUESTIONS = {
@@ -115,6 +117,13 @@ class Exercise117Panel(QWidget):
         self.run_button = PrimaryButton("Jalankan Analisis", "rerun")
         self.reset_button = SecondaryButton("Reset hasil", "reset")
 
+        self.accepted_combo = ActivityCombo("Aktivitas successful (contains)")
+        self.refused_combo = ActivityCombo("Aktivitas unsuccessful (contains)")
+        self.cancelled_combo = ActivityCombo("Aktivitas canceled (event terakhir)")
+        self.accepted_combo.set_choices([], ACCEPTED)
+        self.refused_combo.set_choices([], REFUSED)
+        self.cancelled_combo.set_choices([], CANCELLED)
+
         self.summary = QTableWidget(len(QUESTIONS), 5)
         self.summary.setHorizontalHeaderLabels(
             ["Kode Analisis", "Metrik", "Jumlah case", "Mean (hari)", "Denominator"]
@@ -153,6 +162,20 @@ class Exercise117Panel(QWidget):
         header.actions.addWidget(self.reset_button)
         header.actions.addWidget(self.run_button)
 
+        params = QHBoxLayout()
+        for caption, combo in (
+            ("Successful (contains):", self.accepted_combo),
+            ("Unsuccessful (contains):", self.refused_combo),
+            ("Canceled (event terakhir):", self.cancelled_combo),
+        ):
+            params.addWidget(QLabel(caption))
+            params.addWidget(combo, 1)
+        params_card = SectionCard(
+            "Parameter aktivitas",
+            "Default memakai nama BPIC17; untuk log lain pilih aktivitas dari log yang diimpor.",
+        )
+        params_card.body.addLayout(params)
+
         summary_card = SectionCard(
             "Ringkasan hasil",
             "Pilih satu baris untuk melihat aturan dan daftar case pembentuk hasil.",
@@ -172,6 +195,7 @@ class Exercise117Panel(QWidget):
         layout.setSpacing(12)
         layout.addWidget(header)
         layout.addWidget(self.status)
+        layout.addWidget(params_card)
         layout.addWidget(summary_card, 1)
         layout.addWidget(evidence_card, 2)
 
@@ -183,13 +207,28 @@ class Exercise117Panel(QWidget):
             self._update_open_button
         )
         self.open_button.clicked.connect(self._emit_open_case)
+        for combo in self._activity_combos():
+            combo.currentTextChanged.connect(self._on_params_changed)
 
         self.reset()
+
+    def _activity_combos(self) -> tuple[ActivityCombo, ActivityCombo, ActivityCombo]:
+        return (self.accepted_combo, self.refused_combo, self.cancelled_combo)
+
+    def _on_params_changed(self, _text: str) -> None:
+        """Parameter berubah: buang hasil lama agar tidak tampil seolah hasil baru."""
+
+        if self._results or self._running:
+            self.reset()
 
     def set_store(self, store: EventStore | None) -> None:
         """Replace the active dataset and discard results from the old dataset."""
 
         self._store = store
+        choices = activity_choices(store)
+        defaults = pick_defaults(choices, (ACCEPTED, REFUSED, CANCELLED))
+        for combo, default in zip(self._activity_combos(), defaults, strict=True):
+            combo.set_choices(choices, default)
         self.reset()
 
     def results(self) -> list[AnalysisResult]:
@@ -209,6 +248,9 @@ class Exercise117Panel(QWidget):
         store = self._store
         generation = self._generation
         error_holder: list[Exception] = []
+        accepted = self.accepted_combo.value()
+        refused = self.refused_combo.value()
+        cancelled = self.cancelled_combo.value()
 
         self._running = True
         self.run_button.setEnabled(False)
@@ -216,7 +258,7 @@ class Exercise117Panel(QWidget):
 
         def job() -> list[AnalysisResult]:
             try:
-                return run_11_7(store)
+                return run_11_7(store, accepted, refused, cancelled)
             except Exception as error:
                 error_holder.append(error)
                 return []

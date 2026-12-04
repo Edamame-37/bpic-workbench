@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core import rework as rw
+from src.core.activity_options import activity_choices
 from src.core.ex_11_15_18 import DEFAULT_COMPLETE_VALUE, run_11_15, run_11_18
 from src.core.result import AnalysisResult
 from src.gui.common import PageHeader, PrimaryButton, SecondaryButton, SectionCard
@@ -297,7 +298,9 @@ class ReworkPanel(QWidget):
 
         events = store.events
         cands = rw.list_fraud_activities(events)
-        self.activity.addItems(list(cands))
+        # Semua aktivitas log ditawarkan (general-purpose); kandidat 'fraud' ditaruh paling atas.
+        all_names = activity_choices(store)
+        self.activity.addItems(list(cands) + [n for n in all_names if n not in cands])
         suggestion = rw.suggest_fraud_target(events)
         if suggestion:
             self.activity.setCurrentText(suggestion)
@@ -308,7 +311,7 @@ class ReworkPanel(QWidget):
             msg = (
                 f"Ada {len(cands)} kandidat target {cands}; pilih satu secara eksplisit lalu jalankan."
                 if cands
-                else "Tidak ada aktivitas yang memuat 'fraud' di log ini; ketik nama exact bila ada."
+                else "Tidak ada aktivitas yang memuat 'fraud' di log ini; pilih aktivitas dari daftar atau ketik nama exact."
             )
             self.info.setText(msg)
 
