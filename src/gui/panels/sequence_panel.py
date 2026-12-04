@@ -20,8 +20,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.core.activity_options import activity_choices, pick_defaults
 from src.core.event_store import EventStore
-from src.core.ex_11_22 import run_11_22
+from src.core.ex_11_22 import ACCEPTED, CANCELLED, run_11_22
 from src.core.ordering import EVIDENCE_COLUMNS
 from src.core.result import AnalysisResult
 from src.gui.common import (
@@ -33,6 +34,7 @@ from src.gui.common import (
     SectionCard,
     TimelineStep,
 )
+from src.gui.common.activity_combo import ActivityCombo
 from src.gui.panels.case_explorer_panel import DataFrameTableModel
 
 Runner = Callable[
@@ -61,6 +63,13 @@ class SequencePanel(QWidget):
         self.run_button = PrimaryButton("Jalankan Analisis", "rerun")
         self.reset_button = SecondaryButton("Reset hasil", "reset")
 
+        self.first_combo = ActivityCombo("Aktivitas pertama")
+        self.then_combo = ActivityCombo("Aktivitas berikutnya")
+        self.first_combo.set_choices([], CANCELLED)
+        self.then_combo.set_choices([], ACCEPTED)
+        self._first_name = CANCELLED
+        self._then_name = ACCEPTED
+
         self.count_metric = MetricCard("Case memenuhi", "Count: N/A")
         self.denominator_metric = MetricCard("Populasi", "Denominator: N/A")
         self.percentage_metric = MetricCard("Proporsi", "Persentase: N/A")
@@ -83,8 +92,8 @@ class SequencePanel(QWidget):
 
         self.timeline = QLabel("Pilih satu baris untuk melihat pasangan cancel dan accept.")
         self.timeline.setWordWrap(True)
-        self.cancel_step = TimelineStep("Event awal: O_Cancelled")
-        self.accept_step = TimelineStep("Event berikutnya: O_Accepted")
+        self.cancel_step = TimelineStep(f"Event awal: {CANCELLED}")
+        self.accept_step = TimelineStep(f"Event berikutnya: {ACCEPTED}")
         self.open_button = SecondaryButton("Buka di Case Explorer", "explorer")
         self.open_button.setEnabled(False)
 
@@ -94,6 +103,16 @@ class SequencePanel(QWidget):
         )
         header.actions.addWidget(self.reset_button)
         header.actions.addWidget(self.run_button)
+        params = QHBoxLayout()
+        params.addWidget(QLabel("Aktivitas pertama (i):"))
+        params.addWidget(self.first_combo, 1)
+        params.addWidget(QLabel("lalu aktivitas berikutnya (j > i):"))
+        params.addWidget(self.then_combo, 1)
+        params_card = SectionCard(
+            "Parameter urutan",
+            "Default memakai nama BPIC17; untuk log lain pilih dua aktivitas dari log yang diimpor.",
+        )
+        params_card.body.addLayout(params)
         kpi = QHBoxLayout()
         for card in (self.count_metric, self.denominator_metric, self.percentage_metric):
             kpi.addWidget(card)
@@ -118,6 +137,7 @@ class SequencePanel(QWidget):
         layout.setSpacing(12)
         layout.addWidget(header)
         layout.addWidget(self.status)
+        layout.addWidget(params_card)
         layout.addLayout(kpi)
         layout.addWidget(self.rule)
         layout.addWidget(self.notes)
@@ -130,12 +150,24 @@ class SequencePanel(QWidget):
         self.table.selectionModel().selectionChanged.connect(self._on_row_selected)
         self.table.doubleClicked.connect(lambda _: self._emit_open_case())
         self.open_button.clicked.connect(self._emit_open_case)
+        self.first_combo.currentTextChanged.connect(self._on_params_changed)
+        self.then_combo.currentTextChanged.connect(self._on_params_changed)
 
         self.reset()
+
+    def _on_params_changed(self, _text: str) -> None:
+        """Parameter berubah: buang hasil lama agar tidak tampil seolah hasil baru."""
+
+        if self.result is not None or self._running:
+            self.reset()
 
     # ---- kontrak publik -------------------------------------------------
     def set_store(self, store: EventStore | None) -> None:
         self._store = store
+        choices = activity_choices(store)
+        first, then = pick_defaults(choices, (CANCELLED, ACCEPTED))
+        self.first_combo.set_choices(choices, first)
+        self.then_combo.set_choices(choices, then)
         self.reset()
 
     def results(self) -> list[AnalysisResult]:
@@ -151,6 +183,9 @@ class SequencePanel(QWidget):
             return
 
         store, generation = self._store, self._generation
+        first_name = self.first_combo.value()
+        then_name = self.then_combo.value()
+        self._first_name, self._then_name = first_name, then_name
         errors: list[Exception] = []
         self._running = True
         self.run_button.setEnabled(False)
@@ -158,7 +193,7 @@ class SequencePanel(QWidget):
 
         def job() -> AnalysisResult | None:
             try:
-                return run_11_22(store)
+                return run_11_22(store, first_name, then_name)
             except Exception as exc:  # dilaporkan lewat callback yang sama
                 errors.append(exc)
                 return None
@@ -193,7 +228,7 @@ class SequencePanel(QWidget):
         self.search.clear()
         self.search.blockSignals(False)
         self.model.set_frame(pd.DataFrame(columns=list(EVIDENCE_COLUMNS)))
-        self.timeline.setText("Pilih satu baris untuk melihat pasangan cancel dan accept.")
+        self.timeline.setText("Pilih satu baris untuk melihat pasangan event pembukti.")
         self.cancel_step.value.setText("Belum dipilih")
         self.accept_step.value.setText("Belum dipilih")
         self.open_button.setEnabled(False)
@@ -207,6 +242,8 @@ class SequencePanel(QWidget):
         self.run_button.setEnabled(self._store is not None)
         self.result = result
         ok = result.status == "ok"
+        self.cancel_step.label.setText(f"Event awal: {self._first_name or '-'}")
+        self.accept_step.label.setText(f"Event berikutnya: {self._then_name or '-'}")
 
         self.count_label.setText(f"Count: {result.count:,}" if ok else "Count: N/A")
         self.denominator_label.setText(f"Denominator: {result.denominator:,}")
@@ -248,13 +285,13 @@ class SequencePanel(QWidget):
         row = self._selected_row()
         self.open_button.setEnabled(row is not None)
         if row is None:
-            self.timeline.setText("Pilih satu baris untuk melihat pasangan cancel dan accept.")
+            self.timeline.setText("Pilih satu baris untuk melihat pasangan event pembukti.")
             self.cancel_step.value.setText("Belum dipilih")
             self.accept_step.value.setText("Belum dipilih")
             return
         self.timeline.setText(
-            f"Case {row['case_id']}:  [i={row['cancel_position']}] O_Cancelled "
-            f"({row['cancel_timestamp']}) to [j={row['accept_position']}] O_Accepted "
+            f"Case {row['case_id']}:  [i={row['cancel_position']}] {self._first_name} "
+            f"({row['cancel_timestamp']}) to [j={row['accept_position']}] {self._then_name} "
             f"({row['accept_timestamp']})"
         )
         self.cancel_step.value.setText(
