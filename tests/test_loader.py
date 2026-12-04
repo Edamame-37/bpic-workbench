@@ -439,3 +439,160 @@ def test_overview_panel_recovers_from_worker_job_error(
 
     assert panel.overview() is None
     assert panel.status.text() == "Gagal memuat overview: overview failure"
+
+
+# --------------------------------------------------------------------------- #
+# F08 (Tahap 2): general-purpose import, pm4py_log, key attributes, panel      #
+# --------------------------------------------------------------------------- #
+
+import gzip
+
+GENERIC_ACTIVITIES = ["ER Registration", "ER Triage", "IV Antibiotics", "Release A"]
+
+
+def _generic_traces() -> str:
+    """Log non-BPIC17 (mirip Sepsis): tanpa org:resource, timestamp identik dalam satu trace."""
+    t = "2026-02-01T10:00:00+01:00"
+    return _trace_xml(
+        "S10",
+        [
+            {"concept:name": "ER Registration", "time:timestamp": t, "lifecycle:transition": "complete"},
+            {"concept:name": "ER Triage", "time:timestamp": t, "lifecycle:transition": "complete"},
+            {"concept:name": "IV Antibiotics", "time:timestamp": "2026-02-01T11:00:00+01:00"},
+        ],
+    ) + _trace_xml(
+        "S02",
+        [
+            {"concept:name": "ER Registration", "time:timestamp": "2026-02-02T09:00:00+01:00"},
+            {"concept:name": "Release A", "time:timestamp": "2026-02-02T12:00:00+01:00"},
+        ],
+    )
+
+
+def test_f08_generic_log_without_bpic17_names_loads(tmp_path: Path) -> None:
+    store = load_event_log(_write_xes(tmp_path, "generic.xes", _generic_traces()))
+
+    assert store.metadata["case_count"] == 2
+    assert store.metadata["event_count"] == 5
+    assert store.metadata["activity_count"] == 4
+    assert set(store.metadata["activities"]) == set(GENERIC_ACTIVITIES)
+    assert store.metadata["has_resource"] is False
+
+
+def test_f08_key_attributes_mapping_is_exposed(tmp_path: Path) -> None:
+    store = load_event_log(_write_xes(tmp_path, "generic.xes", _generic_traces()))
+
+    assert store.metadata["key_attributes"] == {
+        "case_id": "case:concept:name",
+        "activity": "concept:name",
+        "timestamp": "time:timestamp",
+    }
+    assert "_trace_pos" in store.metadata["event_order"]
+
+
+def test_f08_pm4py_log_keeps_xes_order_and_counts(tmp_path: Path) -> None:
+    store = load_event_log(_write_xes(tmp_path, "generic.xes", _generic_traces()))
+
+    log = store.pm4py_log
+
+    # urutan case = urutan kemunculan di XES (S10 dulu, bukan S02)
+    assert [trace.attributes["concept:name"] for trace in log] == ["S10", "S02"]
+    # urutan event dipertahankan walau timestamp identik
+    assert [e["concept:name"] for e in log[0]] == [
+        "ER Registration",
+        "ER Triage",
+        "IV Antibiotics",
+    ]
+    assert len(log) == store.metadata["case_count"]
+    assert sum(len(trace) for trace in log) == store.metadata["event_count"]
+    # lifecycle ikut terbawa bila ada
+    assert log[0][0]["lifecycle:transition"] == "complete"
+    assert "lifecycle:transition" not in log[0][2]
+
+
+def test_f08_pm4py_log_is_cached_and_identical_for_both_miners(tmp_path: Path) -> None:
+    store = load_event_log(_write_xes(tmp_path, "generic.xes", _generic_traces()))
+
+    assert store.pm4py_log is store.pm4py_log
+
+
+def test_f08_gzipped_xes_is_supported(tmp_path: Path) -> None:
+    plain = _write_xes(tmp_path, "generic.xes", _generic_traces())
+    gz_path = tmp_path / "generic.xes.gz"
+    with gzip.open(gz_path, "wb") as handle:
+        handle.write(plain.read_bytes())
+
+    store = load_event_log(gz_path)
+
+    assert store.metadata["case_count"] == 2
+    assert store.metadata["event_count"] == 5
+
+
+def test_f08_empty_file_gives_informative_error(tmp_path: Path) -> None:
+    path = tmp_path / "empty.xes"
+    path.write_bytes(b"")
+
+    with pytest.raises(EventLogLoadError, match="kosong"):
+        load_event_log(path)
+
+
+def test_f08_non_xes_content_gives_informative_error(tmp_path: Path) -> None:
+    path = tmp_path / "bukan_xes.xes"
+    path.write_text("ini bukan xml sama sekali", encoding="utf-8")
+
+    with pytest.raises(EventLogLoadError, match="bukan_xes.xes"):
+        load_event_log(path)
+
+
+def test_f08_empty_trace_is_skipped_with_warning(tmp_path: Path) -> None:
+    empty_trace = '  <trace>\n    <string key="concept:name" value="E1"/>\n  </trace>\n'
+    path = _write_xes(tmp_path, "with_empty.xes", _generic_traces() + empty_trace)
+
+    store = load_event_log(path)
+
+    assert store.metadata["case_count"] == 2
+    assert any("tanpa event" in str(w) for w in store.metadata["warnings"])
+
+
+def test_f08_dataset_panel_shows_activities_and_key_attributes(tmp_path: Path) -> None:
+    path = _write_xes(tmp_path, "generic.xes", _generic_traces())
+    panel = DatasetPanel()
+
+    panel.load_path(path)
+
+    assert panel.store() is not None
+    assert panel.case_metric.value.text() == "2"
+    assert panel.event_metric.value.text() == "5"
+    assert panel.activity_metric.value.text() == "4"
+    assert panel.activity_table.rowCount() == 4
+    shown = {panel.activity_table.item(r, 0).text() for r in range(4)}
+    assert shown == set(GENERIC_ACTIVITIES)
+    mapping_text = panel.key_attributes.text()
+    for attribute in ("case:concept:name", "concept:name", "time:timestamp"):
+        assert attribute in mapping_text
+
+
+def test_f08_dataset_panel_clears_summary_on_failed_import(tmp_path: Path) -> None:
+    good = _write_xes(tmp_path, "generic.xes", _generic_traces())
+    bad = tmp_path / "rusak.xes"
+    bad.write_text("bukan xes", encoding="utf-8")
+    panel = DatasetPanel()
+    panel.load_path(good)
+
+    panel.load_path(bad)
+
+    assert panel.store() is None
+    assert panel.activity_table.rowCount() == 0
+    assert panel.key_attributes.text() == ""
+    assert panel.case_metric.value.text() == "0"
+    assert "Gagal memuat dataset" in panel.status.text()
+
+
+def test_f08_dataset_panel_works_with_store_lacking_f08_metadata(synthetic_store) -> None:
+    """Store sintetis lama (tanpa key_attributes) tetap tampil memakai konstanta bawaan."""
+    panel = DatasetPanel(loader=lambda _path: synthetic_store)
+
+    panel.load_path("synthetic.xes")
+
+    assert panel.activity_table.rowCount() == 3
+    assert "case:concept:name" in panel.key_attributes.text()

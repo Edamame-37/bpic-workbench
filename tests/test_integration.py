@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QThreadPool
 
 from src.core.event_store import EventStore
 from src.gui.main_window import MainWindow
@@ -15,11 +16,13 @@ _app = QApplication.instance() or QApplication([])
 
 
 def _wait_for_workers(window: MainWindow, timeout_seconds: float = 10.0) -> None:
+    app = QApplication.instance() or QApplication([])
     deadline = time.monotonic() + timeout_seconds
     stable_idle_checks = 0
     while time.monotonic() < deadline:
-        _app.processEvents()
-        if window.worker_manager.is_busy():
+        app.processEvents()
+        pool_busy = QThreadPool.globalInstance().activeThreadCount() > 0
+        if window.worker_manager.is_busy() or pool_busy:
             stable_idle_checks = 0
         else:
             stable_idle_checks += 1

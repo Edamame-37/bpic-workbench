@@ -5,7 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from PySide6.QtCore import QCoreApplication, QObject, QThread, Qt, Signal, Slot
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QObject,
+    QThread,
+    Qt,
+    Signal,
+    Slot,
+)
 from tqdm.auto import tqdm
 
 T = TypeVar("T")
@@ -49,9 +57,6 @@ class WorkerManager(QObject):
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        # PM4Py imports tqdm.auto and creates its multiprocessing lock while
-        # reading XES. Preload both on the GUI thread; lazy-importing asyncio or
-        # synchronization modules in a QThread is unstable on Windows/Python 3.13.
         tqdm.get_lock()
         self._active: dict[
             int,
@@ -89,7 +94,7 @@ class WorkerManager(QObject):
         self._next_id += 1
         task_id = self._next_id
 
-        thread = QThread(self)
+        thread = QThread()
         worker = FunctionWorker(job)
         worker.moveToThread(thread)
 
@@ -183,5 +188,7 @@ class WorkerManager(QObject):
                 all_finished = False
         application = QCoreApplication.instance()
         if application is not None:
+            application.processEvents()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             application.processEvents()
         return all_finished

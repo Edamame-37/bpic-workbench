@@ -26,6 +26,14 @@ LIFECYCLE_COLUMN = "lifecycle:transition"
 RESOURCE_COLUMN = "org:resource"
 REQUIRED_XES_ATTRIBUTES = (CASE_ID_COLUMN, ACTIVITY_COLUMN, TIMESTAMP_COLUMN)
 
+# Pemetaan atribut kunci F08 -> nama atribut XES yang dipakai algoritma discovery.
+KEY_ATTRIBUTES: dict[str, str] = {
+    "case_id": CASE_ID_COLUMN,
+    "activity": ACTIVITY_COLUMN,
+    "timestamp": TIMESTAMP_COLUMN,
+}
+EVENT_ORDER_DESCRIPTION = "urutan asli XES per trace (_trace_pos), bukan sorting timestamp"
+
 
 class EventLogLoadError(Exception):
     """Raised when an XES file cannot be read or fails required validation."""
@@ -182,7 +190,7 @@ def _inspect_optional_attributes(
         lifecycle_values = {str(k): int(v) for k, v in counts.items()}
     else:
         warnings.append(
-            "Kolom opsional 'lifecycle:transition' tidak tersedia; analisis 11.15/11.18 akan berstatus unavailable."
+            "Kolom opsional 'lifecycle:transition' tidak tersedia; analisis yang membutuhkannya (Tahap 1: 11.15/11.18) akan berstatus unavailable; process discovery tidak terpengaruh."
         )
 
     has_resource = RESOURCE_COLUMN in events.columns
@@ -215,6 +223,8 @@ def load_event_log(path: str | Path) -> EventStore:
 
     resolved_path = file_path.resolve()
     file_size = resolved_path.stat().st_size
+    if file_size == 0:
+        raise EventLogLoadError(f"File XES kosong (0 byte): {resolved_path.name}")
     sha256 = _compute_sha256(resolved_path)
 
     try:
@@ -223,10 +233,12 @@ def load_event_log(path: str | Path) -> EventStore:
         raise
     except Exception as exc:
         raise EventLogLoadError(
-            f"Gagal membaca file XES '{resolved_path.name}': {exc}"
+            f"Gagal membaca file XES '{resolved_path.name}': {exc}. "
+            "Pastikan berkas berformat XES yang valid (.xes atau .xes.gz) dan tidak korup."
         ) from exc
 
     rows, raw_timestamps = _extract_rows_from_legacy_log(log)
+    empty_trace_count = sum(1 for trace in log if len(trace) == 0)
     if not rows:
         events = _empty_events_dataframe()
         case_durations = _empty_durations_dataframe()
@@ -258,6 +270,10 @@ def load_event_log(path: str | Path) -> EventStore:
     )
 
     warnings = [*tz_warnings, *attr_warnings]
+    if empty_trace_count:
+        warnings.append(
+            f"{empty_trace_count} trace tanpa event dilewati dan tidak dihitung sebagai case."
+        )
     metadata: dict[str, object] = {
         "dataset_name": resolved_path.stem,
         "file_name": resolved_path.name,
@@ -269,6 +285,8 @@ def load_event_log(path: str | Path) -> EventStore:
         "activity_count": len(activity_counts),
         "activities": activity_counts,
         "columns": list(events.columns),
+        "key_attributes": dict(KEY_ATTRIBUTES),
+        "event_order": EVENT_ORDER_DESCRIPTION,
         "timestamp_min": ts_min,
         "timestamp_max": ts_max,
         "timezone_status": tz_status,

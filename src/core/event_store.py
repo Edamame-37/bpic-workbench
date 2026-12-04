@@ -1,7 +1,7 @@
 """Shared event-log data contract used by all analysis modules."""
 
-from dataclasses import dataclass
-from typing import Final, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Final, Mapping
 
 import pandas as pd
 
@@ -42,6 +42,25 @@ class EventStore:
     events: pd.DataFrame
     case_durations: pd.DataFrame
     metadata: Mapping[str, object]
+    # Cache internal (mis. EventLog PM4Py); tidak ikut init/repr/perbandingan.
+    _cache: dict[str, Any] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    @property
+    def pm4py_log(self) -> Any:
+        """``EventLog`` PM4Py dengan urutan event asli XES (dibangun sekali, di-cache).
+
+        Kontrak F08 (A1 -> A2, A4): dipakai oleh Alpha Miner, Inductive Miner,
+        dan evaluasi kualitas agar semuanya menerima log yang identik.
+        """
+        cached = self._cache.get("pm4py_log")
+        if cached is None:
+            from src.core.pm4py_log import build_pm4py_log  # lazy: hindari impor berat
+
+            cached = build_pm4py_log(self.events)
+            self._cache["pm4py_log"] = cached
+        return cached
 
     def __post_init__(self) -> None:
         self._validate_required_columns()
