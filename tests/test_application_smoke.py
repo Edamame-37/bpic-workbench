@@ -9,6 +9,7 @@ from src.gui.panels.dataset_panel import DatasetPanel
 from src.gui.panels.exercise_11_7_panel import Exercise117Panel
 from src.gui.panels.export_panel import ExportPanel
 from src.gui.panels.overview_panel import OverviewPanel
+from src.gui.panels.petri_net_panel import PetriNetPanel
 from src.gui.panels.rework_panel import ReworkPanel
 from src.gui.panels.sequence_panel import SequencePanel
 from src.main import create_application
@@ -39,6 +40,8 @@ def test_main_window_registers_all_initial_areas() -> None:
         assert isinstance(window.rework_panel, ReworkPanel)
         assert isinstance(window.sequence_panel, SequencePanel)
         assert isinstance(window.case_explorer_panel, CaseExplorerPanel)
+        assert isinstance(window.petri_net_panel, PetriNetPanel)
+        assert "visualization" in window.sidebar.route_ids()
         assert isinstance(window.export_panel, ExportPanel)
         assert isinstance(window.about_panel, AboutPanel)
     finally:

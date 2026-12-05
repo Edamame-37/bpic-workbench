@@ -34,6 +34,7 @@ from src.gui.panels.evaluation_panel import EvaluationPanel
 from src.gui.panels.exercise_11_7_panel import Exercise117Panel
 from src.gui.panels.export_panel import ExportPanel
 from src.gui.panels.overview_panel import OverviewPanel
+from src.gui.panels.petri_net_panel import PetriNetPanel
 from src.gui.panels.rework_panel import ReworkPanel
 from src.gui.panels.sequence_panel import SequencePanel
 from src.gui.worker import WorkerManager
@@ -91,6 +92,7 @@ class MainWindow(QMainWindow):
         self.sequence_panel = SequencePanel(runner=runner)
         self.case_explorer_panel = CaseExplorerPanel()
         self.discovery_panel = DiscoveryPanel(runner=runner)
+        self.petri_net_panel = PetriNetPanel(runner=runner)
         self.evaluation_panel = EvaluationPanel(runner=runner)
         self.export_panel = ExportPanel(runner=runner)
         self.about_panel = AboutPanel()
@@ -103,6 +105,7 @@ class MainWindow(QMainWindow):
             "sequence": self.sequence_panel,
             "explorer": self.case_explorer_panel,
             "discovery": self.discovery_panel,
+            "visualization": self.petri_net_panel,
             "evaluation": self.evaluation_panel,
             "export": self.export_panel,
             "about": self.about_panel,
@@ -177,6 +180,7 @@ class MainWindow(QMainWindow):
         self.discovery_panel.model_cleared.connect(self._on_discovery_cleared)
         self.discovery_panel.model_discovered.connect(self._on_model_discovered)
         self.discovery_panel.discovery_failed.connect(self._on_discovery_failed)
+        self.petri_net_panel.state_changed.connect(self._refresh_navigation_state)
         self.evaluation_panel.evaluation_changed.connect(self._refresh_navigation_state)
         self.export_panel.reset_requested.connect(self._reset_results)
         self.export_panel.rerun_requested.connect(self._rerun_results)
@@ -191,6 +195,7 @@ class MainWindow(QMainWindow):
             "sequence": "Ctrl+5",
             "explorer": "Ctrl+6",
             "discovery": "Ctrl+9",
+            "visualization": "Ctrl+Shift+9",
             "evaluation": "Ctrl+0",
             "export": "Ctrl+7",
             "about": "Ctrl+8",
@@ -346,8 +351,8 @@ class MainWindow(QMainWindow):
         self.sequence_panel.set_store(store)
         self.case_explorer_panel.set_store(store)
         self.discovery_panel.set_store(store)
+        self.petri_net_panel.set_store(store)
         self.evaluation_panel.set_store(store)
-        # Hook F10 PetriNetPanel.set_store(store) here when A3 merges.
         self._sync_export_results()
 
         if store is None:
@@ -391,7 +396,7 @@ class MainWindow(QMainWindow):
 
     def _on_discovery_cleared(self) -> None:
         self.evaluation_panel.set_discovered_model(None, None, None)
-        # Hook F10 PetriNetPanel.clear() here when A3 merges.
+        self.petri_net_panel.clear()
         self._refresh_navigation_state()
 
     def _on_model_discovered(self, result: object) -> None:
@@ -402,12 +407,17 @@ class MainWindow(QMainWindow):
             model_name=result.model_name,
             log_override=result.log,
         )
-        # Hook F10 PetriNetPanel.set_model(result.net, result.initial_marking, result.final_marking) here when A3 merges.
+        self.petri_net_panel.set_model(
+            result.net,
+            result.initial_marking,
+            result.final_marking,
+            model_name=result.model_name,
+        )
         self._refresh_navigation_state()
 
     def _on_discovery_failed(self, message: str) -> None:
         self.evaluation_panel.notify_discovery_failed(message)
-        # Hook F10 PetriNetPanel.clear() here when A3 merges.
+        self.petri_net_panel.show_error(message)
         self._refresh_navigation_state()
 
     def _reset_results(self) -> None:
@@ -419,6 +429,7 @@ class MainWindow(QMainWindow):
         self.sequence_panel.reset()
         self.case_explorer_panel.clear_selection()
         self.discovery_panel.reset()
+        self.petri_net_panel.clear()
         self.evaluation_panel.reset()
         self._sync_export_results()
 
@@ -455,6 +466,7 @@ class MainWindow(QMainWindow):
                 "sequence",
                 "explorer",
                 "discovery",
+                "visualization",
                 "evaluation",
                 "export",
             ):
@@ -479,6 +491,23 @@ class MainWindow(QMainWindow):
             self.sidebar.set_status("discovery", discovery_res.algorithm.title(), "ready")
         else:
             self.sidebar.set_status("discovery", "Idle", "idle")
+
+        visualization_states = {
+            "rendering": ("Rendering", "loading"),
+            "exporting": ("Exporting", "loading"),
+            "ready": ("Ready", "ready"),
+            "error": ("Error", "error"),
+            "empty": ("Waiting", "idle"),
+        }
+        visualization_text, visualization_style = visualization_states.get(
+            self.petri_net_panel.state,
+            ("Waiting", "idle"),
+        )
+        self.sidebar.set_status(
+            "visualization",
+            visualization_text,
+            visualization_style,
+        )
 
         eval_res = self.evaluation_panel.result
         if eval_res is not None:
