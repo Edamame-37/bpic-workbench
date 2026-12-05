@@ -46,3 +46,14 @@ Warning tunggal berasal dari PM4Py karena `r4pm` tidak dipasang. Pesan PM4Py men
 - Screenshot A5 menggunakan dataset sintetis dan harus diganti atau dilengkapi saat dataset final tersedia.
 - Review silang, rekaman demo, tag final, dan persetujuan jumlah lima anggota tetap memerlukan tindakan tim.
 - Sebelum distribusi, tim perlu meninjau kewajiban lisensi AGPL v3 PM4Py.
+
+---
+
+## Pembaruan Tahap 2 (Integrasi F08, F09, F11–F12)
+
+- **Tanggal verifikasi:** 5 Desember 2026
+- **Integrasi shell & navigasi:** `DiscoveryPanel` (F09, `Ctrl+9`) dan `EvaluationPanel` (F11–F12, `Ctrl+0`) terhubung ke `MainWindow` dan `NavigationSidebar` di bawah grup `PROCESS MINING`.
+- **Anti-stale state:** Pergantian dataset, impor invalid, reset global, discovery baru (`model_cleared`), dan `discovery_failed` membersihkan model/metrik evaluasi lama.
+- **Perbaikan stabilitas Windows:** `pm4py` diimpor sebelum `PySide6` pada `src/main.py` dan `tests/conftest.py` agar inisialisasi `cvxopt.base` tidak bentrok (`0xc0000008`).
+- **Hasil regresi penuh (`.\.venv\Scripts\python.exe manage.py test -q`):** **218 passed, 1 warning in 36.24s** (mencakup unit test & GUI integration Tahap 1 serta alur Tahap 2 di `tests/test_tahap2_integration.py`).
+- **Status komponen lain:** Hook untuk F10 (`PetriNetPanel`, A3) sudah disiapkan di `MainWindow` dan menunggu merge dari A3.

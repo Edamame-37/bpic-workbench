@@ -29,6 +29,8 @@ from src.gui.common import (
 from src.gui.panels.about_panel import AboutPanel
 from src.gui.panels.case_explorer_panel import CaseExplorerPanel
 from src.gui.panels.dataset_panel import DatasetPanel
+from src.gui.panels.discovery_panel import DiscoveryPanel
+from src.gui.panels.evaluation_panel import EvaluationPanel
 from src.gui.panels.exercise_11_7_panel import Exercise117Panel
 from src.gui.panels.export_panel import ExportPanel
 from src.gui.panels.overview_panel import OverviewPanel
@@ -36,7 +38,7 @@ from src.gui.panels.rework_panel import ReworkPanel
 from src.gui.panels.sequence_panel import SequencePanel
 from src.gui.worker import WorkerManager
 
-APPLICATION_TITLE = "BPIC17 Desktop Event Log Analyzer"
+APPLICATION_TITLE = "Process Mining Desktop Workbench"
 NAVIGATION_AREAS = tuple(
     (route.title, route.description) for route in NAVIGATION_ROUTES
 )
@@ -88,6 +90,8 @@ class MainWindow(QMainWindow):
         self.rework_panel = ReworkPanel(runner=runner)
         self.sequence_panel = SequencePanel(runner=runner)
         self.case_explorer_panel = CaseExplorerPanel()
+        self.discovery_panel = DiscoveryPanel(runner=runner)
+        self.evaluation_panel = EvaluationPanel(runner=runner)
         self.export_panel = ExportPanel(runner=runner)
         self.about_panel = AboutPanel()
 
@@ -98,6 +102,8 @@ class MainWindow(QMainWindow):
             "rework": self.rework_panel,
             "sequence": self.sequence_panel,
             "explorer": self.case_explorer_panel,
+            "discovery": self.discovery_panel,
+            "evaluation": self.evaluation_panel,
             "export": self.export_panel,
             "about": self.about_panel,
         }
@@ -168,6 +174,10 @@ class MainWindow(QMainWindow):
         self.rework_panel.results_changed.connect(self._sync_export_results)
         self.sequence_panel.results_changed.connect(self._sync_export_results)
         self.case_explorer_panel.case_changed.connect(self._on_case_changed)
+        self.discovery_panel.model_cleared.connect(self._on_discovery_cleared)
+        self.discovery_panel.model_discovered.connect(self._on_model_discovered)
+        self.discovery_panel.discovery_failed.connect(self._on_discovery_failed)
+        self.evaluation_panel.evaluation_changed.connect(self._refresh_navigation_state)
         self.export_panel.reset_requested.connect(self._reset_results)
         self.export_panel.rerun_requested.connect(self._rerun_results)
         self.export_panel.state_changed.connect(self._on_export_state_changed)
@@ -180,6 +190,8 @@ class MainWindow(QMainWindow):
             "rework": "Ctrl+4",
             "sequence": "Ctrl+5",
             "explorer": "Ctrl+6",
+            "discovery": "Ctrl+9",
+            "evaluation": "Ctrl+0",
             "export": "Ctrl+7",
             "about": "Ctrl+8",
         }
@@ -333,6 +345,9 @@ class MainWindow(QMainWindow):
         self.rework_panel.set_store(store)
         self.sequence_panel.set_store(store)
         self.case_explorer_panel.set_store(store)
+        self.discovery_panel.set_store(store)
+        self.evaluation_panel.set_store(store)
+        # Hook F10 PetriNetPanel.set_store(store) here when A3 merges.
         self._sync_export_results()
 
         if store is None:
@@ -374,6 +389,27 @@ class MainWindow(QMainWindow):
         self.export_panel.set_results(self._collect_results())
         self._refresh_navigation_state()
 
+    def _on_discovery_cleared(self) -> None:
+        self.evaluation_panel.set_discovered_model(None, None, None)
+        # Hook F10 PetriNetPanel.clear() here when A3 merges.
+        self._refresh_navigation_state()
+
+    def _on_model_discovered(self, result: object) -> None:
+        self.evaluation_panel.set_discovered_model(
+            result.net,
+            result.initial_marking,
+            result.final_marking,
+            model_name=result.model_name,
+            log_override=result.log,
+        )
+        # Hook F10 PetriNetPanel.set_model(result.net, result.initial_marking, result.final_marking) here when A3 merges.
+        self._refresh_navigation_state()
+
+    def _on_discovery_failed(self, message: str) -> None:
+        self.evaluation_panel.notify_discovery_failed(message)
+        # Hook F10 PetriNetPanel.clear() here when A3 merges.
+        self._refresh_navigation_state()
+
     def _reset_results(self) -> None:
         """Clear derived results while preserving the parsed EventStore."""
 
@@ -382,6 +418,8 @@ class MainWindow(QMainWindow):
         self.rework_panel.reset_results()
         self.sequence_panel.reset()
         self.case_explorer_panel.clear_selection()
+        self.discovery_panel.reset()
+        self.evaluation_panel.reset()
         self._sync_export_results()
 
     def _rerun_results(self) -> None:
@@ -416,6 +454,8 @@ class MainWindow(QMainWindow):
                 "rework",
                 "sequence",
                 "explorer",
+                "discovery",
+                "evaluation",
                 "export",
             ):
                 self.sidebar.set_status(route_id, "No data", "idle")
@@ -434,6 +474,22 @@ class MainWindow(QMainWindow):
             f"Case {case_id}" if case_id else "Ready",
             "ready" if case_id else "idle",
         )
+        discovery_res = self.discovery_panel.result
+        if discovery_res is not None:
+            self.sidebar.set_status("discovery", discovery_res.algorithm.title(), "ready")
+        else:
+            self.sidebar.set_status("discovery", "Idle", "idle")
+
+        eval_res = self.evaluation_panel.result
+        if eval_res is not None:
+            soundness_status = eval_res.soundness.status
+            eval_state = "ready" if soundness_status == "Sound" else "warning"
+            self.sidebar.set_status("evaluation", soundness_status, eval_state)
+        elif discovery_res is not None:
+            self.sidebar.set_status("evaluation", "Ready", "warning")
+        else:
+            self.sidebar.set_status("evaluation", "Waiting", "idle")
+
         results = self._collect_results()
         export_ready = len(results) == 8
         self.sidebar.set_status(

@@ -9,17 +9,11 @@ import warnings
 
 import pandas as pd
 import pm4py
-from pm4py.objects.log.obj import Event, EventLog, Trace
+from pm4py.objects.log.obj import EventLog
 from pm4py.objects.petri_net.obj import Marking, PetriNet
 
-from src.core.event_store import (
-    ACTIVITY_COLUMN,
-    CASE_ID_COLUMN,
-    ROW_ID_COLUMN,
-    TIMESTAMP_COLUMN,
-    TRACE_POSITION_COLUMN,
-    EventStore,
-)
+from src.core.event_store import EventStore
+from src.core.pm4py_log import build_pm4py_log
 
 SoundnessStatus = Literal["Sound", "Not Sound", "N/A"]
 MetricStatus = Literal["ok", "na"]
@@ -145,56 +139,14 @@ def _validate_petri_net_inputs(
 def to_pm4py_event_log(log_source: EventStore | pd.DataFrame | EventLog) -> EventLog:
     if isinstance(log_source, EventLog):
         return log_source
-
-    events_df = (
-        log_source.events if isinstance(log_source, EventStore) else log_source
+    if isinstance(log_source, EventStore):
+        return log_source.pm4py_log
+    if isinstance(log_source, pd.DataFrame):
+        return build_pm4py_log(log_source)
+    raise TypeError(
+        f"Sumber event log harus berupa EventStore, DataFrame, atau EventLog, "
+        f"bukan {type(log_source).__name__}."
     )
-    if not isinstance(events_df, pd.DataFrame):
-        raise TypeError(
-            f"Sumber event log harus berupa EventStore, DataFrame, atau EventLog, "
-            f"bukan {type(log_source).__name__}."
-        )
-
-    required_cols = {CASE_ID_COLUMN, ACTIVITY_COLUMN, TIMESTAMP_COLUMN}
-    missing = sorted(required_cols.difference(events_df.columns))
-    if missing:
-        raise ValueError(
-            f"Kolom wajib event log tidak ditemukan: {', '.join(missing)}"
-        )
-
-    if events_df.empty:
-        return EventLog()
-
-    ordered = events_df
-    if ROW_ID_COLUMN in ordered.columns:
-        ordered = ordered.sort_values(ROW_ID_COLUMN, kind="stable")
-    elif TRACE_POSITION_COLUMN in ordered.columns:
-        ordered = ordered.sort_values(
-            [CASE_ID_COLUMN, TRACE_POSITION_COLUMN], kind="stable"
-        )
-
-    event_log = EventLog()
-    for case_id, group in ordered.groupby(CASE_ID_COLUMN, sort=False):
-        if TRACE_POSITION_COLUMN in group.columns and not group[
-            TRACE_POSITION_COLUMN
-        ].is_monotonic_increasing:
-            group = group.sort_values(TRACE_POSITION_COLUMN, kind="stable")
-
-        trace = Trace(attributes={"concept:name": str(case_id)})
-        activities = group[ACTIVITY_COLUMN].tolist()
-        timestamps = group[TIMESTAMP_COLUMN].tolist()
-        for act, ts in zip(activities, timestamps, strict=True):
-            trace.append(
-                Event(
-                    {
-                        ACTIVITY_COLUMN: str(act),
-                        TIMESTAMP_COLUMN: ts,
-                    }
-                )
-            )
-        event_log.append(trace)
-
-    return event_log
 
 
 def _count_log_items(event_log: EventLog) -> tuple[int, int]:

@@ -1,6 +1,6 @@
 # BPIC Workbench
 
-Aplikasi desktop untuk mengimpor event log XES dengan PM4Py, menjalankan delapan analisis BPIC17, menelusuri evidence per case/event, dan mengekspor hasil ke CSV.
+Aplikasi desktop untuk mengimpor event log XES dengan PM4Py, menjalankan analisis Tahap 1 (general-purpose & BPIC17), melakukan process discovery (Alpha Miner & Inductive Miner), mengevaluasi soundness serta empat dimensi kualitas model, menelusuri evidence per case/event, dan mengekspor hasil ke CSV.
 
 ## Prasyarat
 
@@ -50,11 +50,11 @@ python -m src.main
 
 Navigasi aplikasi menggunakan workspace shell bergaya process-analysis tool:
 
-- Sidebar kiri mengelompokkan Workspace, Analyses, Investigation, Output, dan System.
+- Sidebar kiri mengelompokkan Workspace, Analyses, Investigation, Process Mining, Output, dan System.
 - Header menampilkan halaman aktif, breadcrumb, Back/Forward, serta dataset context.
-- Badge sidebar menunjukkan loading, kesiapan dataset, jumlah hasil, case aktif, dan status export.
+- Badge sidebar menunjukkan loading, kesiapan dataset, jumlah hasil, case aktif, status discovery/evaluasi, dan status export.
 - Action bar bawah menyediakan Import XES, Reset, Rerun All, Export, dan About dari halaman mana pun.
-- Gunakan `Ctrl+1` sampai `Ctrl+8` untuk berpindah halaman, `Ctrl+O` untuk import, `Ctrl+R` untuk rerun, `Alt+Left/Right` untuk history, dan `F1` untuk About.
+- Gunakan `Ctrl+1` sampai `Ctrl+8` untuk halaman Tahap 1 + Export/About, `Ctrl+9` untuk Process Discovery, `Ctrl+0` untuk Evaluasi Model, `Ctrl+O` untuk import, `Ctrl+R` untuk rerun, `Alt+Left/Right` untuk history, dan `F1` untuk About.
 
 Alur penggunaan:
 
@@ -64,7 +64,9 @@ Alur penggunaan:
 4. Pilih aktivitas fraud yang tepat pada Rework bila kandidat tidak terdeteksi secara tunggal, lalu jalankan 11.15 dan 11.18.
 5. Jalankan analisis Urutan Cancel-Accept.
 6. Pilih case hasil dan buka Case Explorer untuk melihat trace lengkap serta event yang disorot.
-7. Buka Export, pilih direktori, lalu ekspor setelah delapan hasil tersedia.
+7. Buka `Process Discovery` (`Ctrl+9`) untuk menjalankan Alpha Miner atau Inductive Miner (`noise_threshold=0.0`) pada log aktif.
+8. Buka `Evaluasi Model` (`Ctrl+0`) untuk memeriksa soundness (F11) dan empat dimensi kualitas model: fitness, precision, generalization, dan simplicity (F12).
+9. Buka Export, pilih direktori, lalu ekspor setelah delapan hasil Tahap 1 tersedia.
 
 Tombol `Reset hasil analisis` menghapus hasil turunan tetapi mempertahankan dataset aktif. Tombol `Jalankan ulang semua` memakai `EventStore` yang sudah dimuat dan tidak membaca ulang XES.
 
