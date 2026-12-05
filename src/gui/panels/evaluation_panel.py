@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QVBoxLayout,
     QWidget,
 )
@@ -131,6 +132,9 @@ class EvaluationPanel(QWidget):
         self.header.actions.addWidget(self.run_button)
         self.header.setVisible(show_header)
 
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setVisible(False)
         self.status_banner = StatusBanner(
             "Impor event log XES dan jalankan Process Discovery terlebih dahulu."
         )
@@ -221,6 +225,7 @@ class EvaluationPanel(QWidget):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
         layout.addWidget(self.header)
+        layout.addWidget(self.progress)
         layout.addWidget(self.status_banner)
         layout.addWidget(self._embedded_actions)
         layout.addWidget(self.soundness_card)
@@ -276,6 +281,7 @@ class EvaluationPanel(QWidget):
     def reset(self) -> None:
         self._generation += 1
         self._running = False
+        self.progress.setVisible(False)
         self.result = None
 
         self.soundness_chip.set_status("Belum dievaluasi", "idle")
@@ -334,6 +340,7 @@ class EvaluationPanel(QWidget):
         errors: list[Exception] = []
 
         self._running = True
+        self.progress.setVisible(True)
         self._refresh_controls()
         self.status_banner.set_loading(
             f"Menghitung soundness dan 4 metrik kualitas untuk '{model_name}'..."
@@ -356,6 +363,7 @@ class EvaluationPanel(QWidget):
             if generation != self._generation:
                 return
             self._running = False
+            self.progress.setVisible(False)
             if errors or res is None:
                 err = errors[0] if errors else RuntimeError("Evaluasi gagal tanpa hasil.")
                 self._apply_fatal_error(err)
@@ -373,6 +381,7 @@ class EvaluationPanel(QWidget):
         except Exception as exc:
             if generation == self._generation:
                 self._running = False
+                self.progress.setVisible(False)
                 self._apply_fatal_error(exc)
                 self._refresh_controls()
                 self.evaluation_changed.emit()

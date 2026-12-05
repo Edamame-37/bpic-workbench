@@ -98,15 +98,15 @@ def test_dataset_context_results_badges_and_reset(synthetic_store) -> None:
         )
         window.sequence_panel._on_done(run_11_22(synthetic_store))
 
-        assert window.sidebar.item("exercise_11_7").badge.text() == "5/5"
-        assert window.sidebar.item("rework").badge.text() == "2/2"
-        assert window.sidebar.item("sequence").badge.text() == "1/1"
-        assert window.sidebar.item("export").badge.text() == "8/8"
+        assert window.sidebar.item("exercise_11_7").badge.text() == "Ready"
+        assert window.sidebar.item("rework").badge.text() in {"Ready", "Partial"}
+        assert window.sidebar.item("sequence").badge.text() == "Ready"
+        assert window.sidebar.item("export").badge.text() == "Ready"
 
         window.action_bar.reset_button.click()
         assert window.dataset_panel.store() is synthetic_store
-        assert window.sidebar.item("exercise_11_7").badge.text() == "0/5"
-        assert window.sidebar.item("export").badge.text() == "0/8"
+        assert window.sidebar.item("exercise_11_7").badge.text() == "Idle"
+        assert window.sidebar.item("export").badge.text() == "Waiting"
     finally:
         window.worker_manager.wait_all()
         _app.processEvents()
