@@ -523,8 +523,8 @@ class MainWindow(QMainWindow):
         export_ready = len(results) == 8
         self.sidebar.set_status(
             "export",
-            f"{len(results)}/8",
-            "ready" if export_ready else "warning",
+            "Ready" if export_ready else "Waiting",
+            "ready" if export_ready else "idle",
         )
 
     def _set_result_status(
@@ -534,7 +534,11 @@ class MainWindow(QMainWindow):
         expected: int,
     ) -> None:
         if not results:
-            self.sidebar.set_status(route_id, f"0/{expected}", "warning")
+            self.sidebar.set_status(route_id, "Idle", "idle")
             return
-        state = "ready" if all(result.status == "ok" for result in results) else "warning"
-        self.sidebar.set_status(route_id, f"{len(results)}/{expected}", state)
+        all_ok = len(results) >= expected and all(result.status == "ok" for result in results)
+        self.sidebar.set_status(
+            route_id,
+            "Ready" if all_ok else "Partial",
+            "ready" if all_ok else "warning",
+        )

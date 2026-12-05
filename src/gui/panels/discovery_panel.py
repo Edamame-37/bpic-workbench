@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QProgressBar,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -107,6 +108,9 @@ class DiscoveryPanel(QWidget):
         self.header.actions.addWidget(self.reset_button)
         self.header.actions.addWidget(self.run_button)
         self.header.setVisible(show_header)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setVisible(False)
         self.status_banner = StatusBanner("Impor event log XES terlebih dahulu.")
 
         # ---- konfigurasi -------------------------------------------------
@@ -187,6 +191,7 @@ class DiscoveryPanel(QWidget):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
         layout.addWidget(self.header)
+        layout.addWidget(self.progress)
         layout.addWidget(self.status_banner)
         layout.addWidget(embedded)
         layout.addWidget(self.config_card)
@@ -226,6 +231,7 @@ class DiscoveryPanel(QWidget):
         """Buang model aktif (riwayat dataset ini tetap disimpan)."""
         self._generation += 1
         self._running = False
+        self.progress.setVisible(False)
         had_model = self.result is not None
         self.result = None
         self._clear_result_view()
@@ -261,6 +267,7 @@ class DiscoveryPanel(QWidget):
             self.model_cleared.emit()
 
         self._running = True
+        self.progress.setVisible(True)
         self._refresh_controls()
         self.status_banner.set_loading(f"Menjalankan {label}…")
         errors: list[BaseException] = []
@@ -276,6 +283,7 @@ class DiscoveryPanel(QWidget):
             if generation != self._generation:
                 return  # dataset diganti / reset saat worker berjalan
             self._running = False
+            self.progress.setVisible(False)
             if errors or not isinstance(result, DiscoveryResult):
                 self._on_failed(label, errors[0] if errors else RuntimeError("tanpa hasil"))
             else:
@@ -290,6 +298,7 @@ class DiscoveryPanel(QWidget):
         except Exception as exc:
             if generation == self._generation:
                 self._running = False
+                self.progress.setVisible(False)
                 self._on_failed(label, exc)
                 self._refresh_controls()
 

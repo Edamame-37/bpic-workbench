@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -237,8 +236,10 @@ class ReworkPanel(QWidget):
         self.activity = QComboBox()
         self.activity.setEditable(True)
         self.activity.setMinimumWidth(320)
-        self.lifecycle = QLineEdit(DEFAULT_COMPLETE_VALUE)
-        self.lifecycle.setMaximumWidth(140)
+        self.lifecycle = QComboBox()
+        self.lifecycle.setEditable(False)
+        self.lifecycle.setMinimumWidth(140)
+        self.lifecycle.addItem(DEFAULT_COMPLETE_VALUE)
         self.run_btn = PrimaryButton("Jalankan analisis", "rerun")
         self.run_btn.setEnabled(False)
         self.info = QLabel("Impor event log terlebih dahulu.")
@@ -289,12 +290,32 @@ class ReworkPanel(QWidget):
         self.page15.clear_result()
         self.page18.clear_result()
         self.activity.clear()
+        self.lifecycle.clear()
         self.run_btn.setEnabled(store is not None)
         self.results_changed.emit()
 
         if store is None:
+            self.lifecycle.addItem(DEFAULT_COMPLETE_VALUE)
             self.info.setText("Impor event log terlebih dahulu.")
             return
+
+        metadata = getattr(store, "metadata", None)
+        lifecycle_map = metadata.get("lifecycle_values") if isinstance(metadata, dict) else None
+        if isinstance(lifecycle_map, dict):
+            lifecycle_choices = [k for k in lifecycle_map.keys() if k and k != "<kosong>"]
+        elif rw.LIFECYCLE_COL in store.events.columns:
+            vals = store.events[rw.LIFECYCLE_COL].dropna().astype(str).str.strip().unique().tolist()
+            lifecycle_choices = [v for v in vals if v]
+        else:
+            lifecycle_choices = []
+        if not lifecycle_choices:
+            lifecycle_choices = [DEFAULT_COMPLETE_VALUE]
+        self.lifecycle.addItems(lifecycle_choices)
+        default_idx = next(
+            (i for i, val in enumerate(lifecycle_choices) if val.casefold() == DEFAULT_COMPLETE_VALUE),
+            0,
+        )
+        self.lifecycle.setCurrentIndex(default_idx)
 
         events = store.events
         cands = rw.list_fraud_activities(events)
@@ -323,7 +344,7 @@ class ReworkPanel(QWidget):
             return
 
         name = self.activity.currentText()
-        cv = self.lifecycle.text()
+        cv = self.lifecycle.currentText()
         store = self._store
         generation = self._generation
         error_holder: list[Exception] = []

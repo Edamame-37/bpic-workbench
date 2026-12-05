@@ -132,6 +132,7 @@ class CaseExplorerPanel(QWidget):
         self.info.setWordWrap(True)
         self.evidence_info = QLabel("")
         self.evidence_info.setWordWrap(True)
+        self.evidence_info.setVisible(False)
         self.model = DataFrameTableModel(self)
         self.table = QTableView()
         self.table.setModel(self.model)
@@ -159,11 +160,11 @@ class CaseExplorerPanel(QWidget):
         splitter.setStretchFactor(1, 3)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(8)
         layout.addWidget(PageHeader("Penelusuran Kasus", "Telusuri trace lengkap dan bukti setiap case."))
         layout.addWidget(self.status)
-        layout.addWidget(splitter)
+        layout.addWidget(splitter, 1)
 
         self.search.textChanged.connect(self._refresh_case_list)
         self.search.returnPressed.connect(self._open_typed_case)
@@ -180,6 +181,7 @@ class CaseExplorerPanel(QWidget):
         self.model.set_frame(pd.DataFrame())
         self.info.setText("Belum ada case dipilih.")
         self.evidence_info.clear()
+        self.evidence_info.setVisible(False)
         if store is None:
             self._case_index, self._case_ids = {}, []
             self.status.setText("Belum ada dataset aktif.")
@@ -208,6 +210,7 @@ class CaseExplorerPanel(QWidget):
             self.current_case = None
             self.info.setText(f"Case '{case_id}' tidak ditemukan pada dataset aktif.")
             self.evidence_info.clear()
+            self.evidence_info.setVisible(False)
             self.case_changed.emit(None)
             return
 
@@ -215,7 +218,9 @@ class CaseExplorerPanel(QWidget):
         self.info.setText(
             f"Case {case_id} | {len(trace):,} event | {format_duration(self._store, case_id)}"
         )
-        self.evidence_info.setText(self._describe_highlights(trace, highlight_row_ids))
+        highlight_text = self._describe_highlights(trace, highlight_row_ids)
+        self.evidence_info.setText(highlight_text)
+        self.evidence_info.setVisible(bool(highlight_text))
         first = trace.index[trace[HIGHLIGHT_COLUMN]]
         if len(first):
             self.table.scrollTo(self.model.index(int(first[0]), 0))
@@ -228,6 +233,7 @@ class CaseExplorerPanel(QWidget):
         self.model.set_frame(pd.DataFrame())
         self.info.setText("Belum ada case dipilih.")
         self.evidence_info.clear()
+        self.evidence_info.setVisible(False)
         self.case_list.clearSelection()
         self.case_changed.emit(None)
 

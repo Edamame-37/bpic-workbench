@@ -128,6 +128,7 @@ class Exercise117Panel(QWidget):
         self.summary.setHorizontalHeaderLabels(
             ["Kode Analisis", "Metrik", "Jumlah case", "Mean (hari)", "Denominator"]
         )
+        self.summary.setColumnHidden(0, True)
 
         self.rule = QLabel("")
         self.rule.setWordWrap(True)
