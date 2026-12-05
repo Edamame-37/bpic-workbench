@@ -39,6 +39,8 @@ NAVIGATION_ROUTES: Final[tuple[NavigationRoute, ...]] = (
     NavigationRoute("rework", "Analisis Rework", "ANALYSES", "Ctrl+4", "Analisis aktivitas complete yang berulang", "rework"),
     NavigationRoute("sequence", "Urutan Cancel-Accept", "ANALYSES", "Ctrl+5", "Periksa urutan event cancel dan accept", "sequence"),
     NavigationRoute("explorer", "Penelusuran Kasus", "INVESTIGATION", "Ctrl+6", "Telusuri trace lengkap dan event pembukti", "explorer"),
+    NavigationRoute("discovery", "Process Discovery", "PROCESS MINING", "Ctrl+9", "Discover Petri net models with Alpha & Inductive Miner", "analytics"),
+    NavigationRoute("evaluation", "Evaluasi Model", "PROCESS MINING", "Ctrl+0", "Check soundness and four quality dimensions", "success"),
     NavigationRoute("export", "Export", "OUTPUT", "Ctrl+7", "Write summary, cases, and evidence CSV", "export"),
     NavigationRoute("about", "About", "SYSTEM", "Ctrl+8 / F1", "View versions and reproducibility data", "info"),
 )
@@ -131,7 +133,7 @@ class NavigationSidebar(QFrame):
         self._items: dict[str, NavigationItem] = {}
         self._group_containers: dict[str, QWidget] = {}
 
-        self.brand = QLabel("BPIC17 Workbench")
+        self.brand = QLabel("Process Mining Workbench")
         self.brand.setObjectName("drawerBrand")
         self.close_button = IconButton("close", "Close navigation")
         self.close_button.setIcon(app_icon("close", "#e2e8f0"))

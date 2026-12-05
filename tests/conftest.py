@@ -3,6 +3,8 @@
 import gc
 import os
 
+# Import pm4py before PySide6 on Windows to avoid cvxopt.base DLL init conflicts.
+import pm4py  # noqa: F401
 import pytest
 from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QApplication

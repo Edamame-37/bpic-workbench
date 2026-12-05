@@ -3,6 +3,8 @@
 import sys
 from collections.abc import Sequence
 
+# Import pm4py before PySide6 on Windows to avoid cvxopt.base DLL init conflicts.
+import pm4py  # noqa: F401
 from PySide6.QtWidgets import QApplication
 
 from src.gui.main_window import MainWindow

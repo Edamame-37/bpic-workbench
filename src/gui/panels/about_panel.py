@@ -21,11 +21,11 @@ class AboutPanel(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.title = QLabel(f"BPIC17 Desktop Event Log Analyzer {__version__}")
+        self.title = QLabel(f"Process Mining Desktop Workbench {__version__}")
         self.title.setProperty("role", "sectionTitle")
         self.description = QLabel(
-            "Aplikasi desktop PM4Py untuk delapan analisis BPIC17, evidence case, "
-            "dan export CSV yang dapat direproduksi."
+            "Aplikasi desktop PM4Py untuk analisis event log XES (general-purpose), "
+            "process discovery (Alpha & Inductive Miner), evaluasi model, dan export CSV."
         )
         self.description.setWordWrap(True)
         self.runtime = QLabel(
