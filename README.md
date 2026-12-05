@@ -5,6 +5,7 @@ Aplikasi desktop untuk mengimpor event log XES dengan PM4Py, menjalankan analisi
 ## Prasyarat
 
 - Python 3.13
+- Graphviz runtime (`dot`) untuk visualisasi dan ekspor Petri net
 - Windows, Linux, atau macOS yang didukung dependency terkait
 - File XES lokal; dataset asli tidak disimpan di repository
 
@@ -14,6 +15,7 @@ Versi yang diuji pada Windows 11:
 - PM4Py 2.7.23.13
 - pandas 3.1.1
 - PySide6 6.12.0
+- Graphviz 16.1.2 dan paket Python `graphviz` 0.21
 - pytest 9.2.0
 
 ## Setup
@@ -21,6 +23,8 @@ Versi yang diuji pada Windows 11:
 ### Windows PowerShell
 
 ```powershell
+winget install --id Graphviz.Graphviz --exact
+dot -V
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -28,6 +32,9 @@ python -m pip install -r requirements.txt
 ```
 
 ### Linux/macOS
+
+Instal Graphviz melalui package manager sistem dan pastikan `dot -V` berhasil,
+lalu jalankan:
 
 ```bash
 python3.13 -m venv .venv
@@ -54,7 +61,7 @@ Navigasi aplikasi menggunakan workspace shell bergaya process-analysis tool:
 - Header menampilkan halaman aktif, breadcrumb, Back/Forward, serta dataset context.
 - Badge sidebar menunjukkan loading, kesiapan dataset, jumlah hasil, case aktif, status discovery/evaluasi, dan status export.
 - Action bar bawah menyediakan Import XES, Reset, Rerun All, Export, dan About dari halaman mana pun.
-- Gunakan `Ctrl+1` sampai `Ctrl+8` untuk halaman Tahap 1 + Export/About, `Ctrl+9` untuk Process Discovery, `Ctrl+0` untuk Evaluasi Model, `Ctrl+O` untuk import, `Ctrl+R` untuk rerun, `Alt+Left/Right` untuk history, dan `F1` untuk About.
+- Gunakan `Ctrl+1` sampai `Ctrl+8` untuk halaman Tahap 1 + Export/About, `Ctrl+9` untuk Process Discovery, `Ctrl+Shift+9` untuk Visualisasi Model, `Ctrl+0` untuk Evaluasi Model, `Ctrl+O` untuk import, `Ctrl+R` untuk rerun, `Alt+Left/Right` untuk history, dan `F1` untuk About.
 
 Alur penggunaan:
 
@@ -65,8 +72,9 @@ Alur penggunaan:
 5. Jalankan analisis Urutan Cancel-Accept.
 6. Pilih case hasil dan buka Case Explorer untuk melihat trace lengkap serta event yang disorot.
 7. Buka `Process Discovery` (`Ctrl+9`) untuk menjalankan Alpha Miner atau Inductive Miner (`noise_threshold=0.0`) pada log aktif.
-8. Buka `Evaluasi Model` (`Ctrl+0`) untuk memeriksa soundness (F11) dan empat dimensi kualitas model: fitness, precision, generalization, dan simplicity (F12).
-9. Buka Export, pilih direktori, lalu ekspor setelah delapan hasil Tahap 1 tersedia.
+8. Buka `Visualisasi Model` (`Ctrl+Shift+9`) untuk memeriksa place, transition, arc, initial/final marking, menggunakan zoom/pan/fit, atau mengekspor model ke SVG/PNG.
+9. Buka `Evaluasi Model` (`Ctrl+0`) untuk memeriksa soundness (F11) dan empat dimensi kualitas model: fitness, precision, generalization, dan simplicity (F12).
+10. Buka Export, pilih direktori, lalu ekspor setelah delapan hasil Tahap 1 tersedia.
 
 Tombol `Reset hasil analisis` menghapus hasil turunan tetapi mempertahankan dataset aktif. Tombol `Jalankan ulang semua` memakai `EventStore` yang sudah dimuat dan tidak membaca ulang XES.
 
@@ -104,6 +112,8 @@ Atau jalankan lapisan tertentu:
 ```powershell
 python -m pytest tests/test_export.py -q
 python -m pytest tests/test_integration.py -q
+python -m pytest tests/test_petri_net_viz.py tests/test_petri_net_panel.py -q
+python -m pytest tests/test_tahap2_integration.py -q
 ```
 
 Pengujian sintetis mencakup T01–T15, callback worker pada GUI thread, dataset switching, reset/rerun, Case Explorer, dan pembacaan ulang CSV. Validasi angka BPIC17 asli tetap memerlukan file dataset yang disepakati beserta pencatatan nama, ukuran, SHA-256, dan versi environment.
@@ -113,9 +123,9 @@ Pengujian sintetis mencakup T01–T15, callback worker pada GUI thread, dataset 
 ```text
 data/                   XES lokal; tidak masuk Git
 docs/                   laporan, QA, kontribusi, dan screenshot
-src/core/               kontrak, loader, analitik, dan export
+src/core/               kontrak, loader, analitik, renderer Petri net, dan export
 src/gui/common/         komponen GUI reusable
-src/gui/panels/         panel Dataset sampai About
+src/gui/panels/         panel Dataset, discovery, visualisasi, evaluasi, sampai About
 tests/                  unit, GUI, integration, dan reliability tests
 ```
 
@@ -127,4 +137,5 @@ tests/                  unit, GUI, integration, dan reliability tests
 - Case ID dan row ID dipertahankan sebagai identifier, termasuk leading zero.
 - Dataset BPIC17 asli belum tersedia di repository dan hasil numerik asli belum diverifikasi.
 - PM4Py dapat menampilkan warning dependency opsional `r4pm`; fallback `rustxes` tetap digunakan.
+- Visualisasi dan ekspor Petri net memerlukan executable Graphviz `dot` pada `PATH`; aplikasi menampilkan petunjuk `dot -V` jika runtime belum tersedia.
 - Tinjau ketentuan lisensi PM4Py sebelum distribusi aplikasi di luar konteks repository ini.

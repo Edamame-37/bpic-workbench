@@ -57,7 +57,10 @@ def _sepsis_like_xes(tmp_path: Path) -> Path:
     return _write_xes(tmp_path, "sepsis_like.xes", traces)
 
 
-def test_tahap2_f08_f09_f11_f12_and_anti_stale_lifecycle(tmp_path: Path) -> None:
+def test_tahap2_f08_f09_f10_f11_f12_and_anti_stale_lifecycle(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
     window = MainWindow()
     try:
         # F08: Impor log umum (non-BPIC17)
@@ -68,6 +71,7 @@ def test_tahap2_f08_f09_f11_f12_and_anti_stale_lifecycle(tmp_path: Path) -> None
         assert store is not None
         assert store.metadata["case_count"] == 2
         assert window.sidebar.item("discovery").badge.text() == "Idle"
+        assert window.sidebar.item("visualization").badge.text() == "Waiting"
         assert window.sidebar.item("evaluation").badge.text() == "Waiting"
 
         # F09: Jalankan Alpha Miner
@@ -80,8 +84,23 @@ def test_tahap2_f08_f09_f11_f12_and_anti_stale_lifecycle(tmp_path: Path) -> None
         assert window.discovery_panel.result is not None
         assert window.discovery_panel.result.algorithm == ALPHA
         assert window.sidebar.item("discovery").badge.text() == "Alpha"
+        assert window.petri_net_panel.has_model()
+        assert window.sidebar.item("visualization").badge.text() == "Ready"
         assert window.evaluation_panel._has_model()
         assert window.sidebar.item("evaluation").badge.text() == "Ready"
+
+        # F10: Visualisasi dapat dibuka dan diekspor melalui GUI.
+        window.navigate("visualization")
+        assert window.current_route() == "visualization"
+        alpha_image = tmp_path / "alpha-model.svg"
+        monkeypatch.setattr(
+            "src.gui.panels.petri_net_panel.QFileDialog.getSaveFileName",
+            lambda *_args: (str(alpha_image), "SVG (*.svg)"),
+        )
+        window.petri_net_panel.export_image()
+        _wait_for_workers(window)
+        assert alpha_image.is_file() and alpha_image.stat().st_size > 0
+        assert window.petri_net_panel.state == "ready"
 
         # F11 & F12: Evaluasi model Alpha Miner
         window.navigate("evaluation")
@@ -102,6 +121,8 @@ def test_tahap2_f08_f09_f11_f12_and_anti_stale_lifecycle(tmp_path: Path) -> None
 
         assert window.discovery_panel.result is not None
         assert window.discovery_panel.result.algorithm == INDUCTIVE
+        assert window.petri_net_panel.has_model()
+        assert "Inductive Miner" in window.petri_net_panel.model_label.text()
         assert window.evaluation_panel.result is None
         assert window.sidebar.item("discovery").badge.text() == "Inductive"
         assert window.sidebar.item("evaluation").badge.text() == "Ready"
@@ -115,12 +136,18 @@ def test_tahap2_f08_f09_f11_f12_and_anti_stale_lifecycle(tmp_path: Path) -> None
         window.action_bar.reset_button.click()
         assert window.dataset_panel.store() is store
         assert window.discovery_panel.result is None
+        assert not window.petri_net_panel.has_model()
+        assert window.petri_net_panel.state == "empty"
         assert window.evaluation_panel.result is None
         assert window.sidebar.item("discovery").badge.text() == "Idle"
+        assert window.sidebar.item("visualization").badge.text() == "Waiting"
         assert window.sidebar.item("evaluation").badge.text() == "Waiting"
 
         # Anti-stale: discovery gagal membersihkan model evaluasi
         window.discovery_panel.discovery_failed.emit("Simulasi error discovery")
+        assert window.petri_net_panel.state == "error"
+        assert not window.petri_net_panel.has_model()
+        assert window.sidebar.item("visualization").badge.text() == "Error"
         assert not window.evaluation_panel._has_model()
         assert "Evaluasi dibatalkan" in window.evaluation_panel.status_banner.text()
 
@@ -129,8 +156,10 @@ def test_tahap2_f08_f09_f11_f12_and_anti_stale_lifecycle(tmp_path: Path) -> None
         _wait_for_workers(window)
         assert window.dataset_panel.store() is None
         assert window.discovery_panel.result is None
+        assert window.petri_net_panel.state == "empty"
         assert window.evaluation_panel.result is None
         assert window.sidebar.item("discovery").badge.text() == "No data"
+        assert window.sidebar.item("visualization").badge.text() == "No data"
         assert window.sidebar.item("evaluation").badge.text() == "No data"
     finally:
         _wait_for_workers(window)
