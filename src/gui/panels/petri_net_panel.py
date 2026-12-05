@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QGraphicsView,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -24,9 +25,10 @@ from PySide6.QtWidgets import (
 from src.core.event_store import EventStore
 from src.core.petri_net_viz import (
     PetriNetVisualizationError,
-    export_petri_net_image,
-    render_petri_net_svg,
+    export_render_result,
+    render_petri_net,
 )
+from src.core.petri_layout.pipeline import PetriNetRenderResult
 from src.gui.common import (
     EmptyState,
     PageHeader,
@@ -44,7 +46,7 @@ class PetriNetGraphicsView(QGraphicsView):
 
     zoom_changed = Signal(float)
     MIN_SCALE = 0.1
-    MAX_SCALE = 8.0
+    MAX_SCALE = 4.0
     ZOOM_STEP = 1.2
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -158,6 +160,7 @@ class PetriNetPanel(QWidget):
         self._final_marking: Marking | None = None
         self._model_name = ""
         self._svg_bytes: bytes | None = None
+        self._render_result: PetriNetRenderResult | None = None
         self._generation = 0
         self._running = False
         self.state = "empty"
@@ -173,6 +176,9 @@ class PetriNetPanel(QWidget):
         self.status_banner = StatusBanner(
             "Impor event log dan jalankan Process Discovery terlebih dahulu."
         )
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setVisible(False)
         self.model_label = QLabel("Model aktif: Belum ada")
         self.model_label.setProperty("role", "sectionSubtitle")
         self.model_label.setTextInteractionFlags(
@@ -183,6 +189,7 @@ class PetriNetPanel(QWidget):
         self.zoom_in_button = SecondaryButton("Zoom In")
         self.fit_button = SecondaryButton("Fit to View")
         self.reset_zoom_button = SecondaryButton("Reset 100%", "reset")
+        self.relayout_button = SecondaryButton("Relayout", "rerun")
         self.zoom_label = QLabel("100%")
         self.zoom_label.setMinimumWidth(64)
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -196,6 +203,7 @@ class PetriNetPanel(QWidget):
         toolbar_row.addWidget(self.zoom_in_button)
         toolbar_row.addWidget(self.fit_button)
         toolbar_row.addWidget(self.reset_zoom_button)
+        toolbar_row.addWidget(self.relayout_button)
         toolbar_row.addWidget(self.zoom_label)
         toolbar_row.addStretch(1)
         self.toolbar.body.addLayout(toolbar_row)
@@ -215,21 +223,31 @@ class PetriNetPanel(QWidget):
         )
         self.legend.setProperty("role", "sectionSubtitle")
         self.legend.setWordWrap(True)
+        self.diagnostics_label = QLabel(
+            "Places: 0 | Transitions: 0 | Arcs: 0 | Layout: Waiting"
+        )
+        self.diagnostics_label.setProperty("role", "sectionSubtitle")
+        self.diagnostics_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
         layout.addWidget(self.header)
+        layout.addWidget(self.progress)
         layout.addWidget(self.status_banner)
         layout.addWidget(self.model_label)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.content_stack, 1)
+        layout.addWidget(self.diagnostics_label)
         layout.addWidget(self.legend)
 
         self.zoom_out_button.clicked.connect(self.graphics_view.zoom_out)
         self.zoom_in_button.clicked.connect(self.graphics_view.zoom_in)
         self.fit_button.clicked.connect(self.graphics_view.fit_to_view)
         self.reset_zoom_button.clicked.connect(self.graphics_view.reset_zoom)
+        self.relayout_button.clicked.connect(self.relayout)
         self.graphics_view.zoom_changed.connect(self._show_zoom)
         self.export_button.clicked.connect(self.export_image)
         self._refresh_controls()
@@ -247,15 +265,29 @@ class PetriNetPanel(QWidget):
         model_name: str = "",
     ) -> None:
         """Render a newly discovered model and invalidate the previous view."""
-
         self._generation += 1
-        generation = self._generation
-        self._running = True
         self._net = net
         self._initial_marking = initial_marking
         self._final_marking = final_marking
         self._model_name = model_name.strip() or getattr(net, "name", "Petri Net")
-        self._svg_bytes = None
+        self._start_render(force=False)
+
+    def relayout(self) -> None:
+        """Recompute geometry without deleting the discovery result."""
+
+        if self._net is None or self._initial_marking is None or self._final_marking is None:
+            return
+        self._generation += 1
+        self._start_render(force=True)
+
+    def _start_render(self, *, force: bool) -> None:
+        net = self._net
+        initial_marking = self._initial_marking
+        final_marking = self._final_marking
+        if net is None or initial_marking is None or final_marking is None:
+            return
+        generation = self._generation
+        self._running = True
         self.graphics_view.clear_svg()
         self.content_stack.setCurrentWidget(self.empty_state)
         self.empty_state.title.setText("Merender model")
@@ -263,15 +295,22 @@ class PetriNetPanel(QWidget):
             "Menyusun layout Petri net menggunakan PM4Py dan Graphviz."
         )
         self.model_label.setText(f"Model aktif: {self._model_name}")
-        self.status_banner.set_loading(f"Merender {self._model_name}…")
+        verb = "Menghitung ulang layout" if force else "Merender"
+        self.status_banner.set_loading(f"{verb} {self._model_name}…")
+        self.progress.setVisible(True)
         self._set_state("rendering")
         self._refresh_controls()
 
         errors: list[BaseException] = []
 
-        def job() -> bytes | None:
+        def job() -> PetriNetRenderResult | None:
             try:
-                return render_petri_net_svg(net, initial_marking, final_marking)
+                return render_petri_net(
+                    net,
+                    initial_marking,
+                    final_marking,
+                    force=force,
+                )
             except BaseException as exc:
                 errors.append(exc)
                 return None
@@ -280,19 +319,38 @@ class PetriNetPanel(QWidget):
             if generation != self._generation:
                 return
             self._running = False
-            if errors or not isinstance(result, bytes):
-                self._apply_error(errors[0] if errors else RuntimeError("tanpa hasil SVG"))
+            self.progress.setVisible(False)
+            if errors or not isinstance(result, PetriNetRenderResult):
+                self._apply_error(errors[0] if errors else RuntimeError("tanpa hasil layout"))
                 return
             try:
-                self.graphics_view.load_svg(result)
+                self.graphics_view.load_svg(result.svg_bytes)
             except Exception as exc:
                 self._apply_error(exc)
                 return
-            self._svg_bytes = result
+            self._render_result = result
+            self._svg_bytes = result.svg_bytes
             self.content_stack.setCurrentWidget(self.graphics_view)
-            self.status_banner.set_success(
-                f"{self._model_name} siap. Gunakan zoom, fit, atau drag untuk menelusuri model."
+            diagnostics = result.diagnostics
+            spec = result.spec
+            self.diagnostics_label.setText(
+                f"Places: {spec.place_count} | Transitions: {spec.transition_count} | "
+                f"Arcs: {len(spec.arcs)} | Profile: {result.profile.name} | "
+                f"Layout: {'preview' if result.is_best_effort_preview else diagnostics.status} | "
+                f"Crossings: {diagnostics.edge_crossings}"
             )
+            if result.is_best_effort_preview:
+                self.status_banner.set_warning(
+                    f"{self._model_name} ditampilkan sebagai best-effort preview; "
+                    f"{diagnostics.violation_summary()}, "
+                    f"crossings={diagnostics.edge_crossings}, "
+                    f"profile={result.profile.name}. Topologi tetap dipertahankan."
+                )
+            else:
+                self.status_banner.set_success(
+                    f"{self._model_name} siap; {diagnostics.summary()}. "
+                    "Gunakan zoom, fit, atau drag untuk menelusuri model."
+                )
             self._set_state("ready")
             self._refresh_controls()
 
@@ -304,6 +362,7 @@ class PetriNetPanel(QWidget):
         except Exception as exc:
             if generation == self._generation:
                 self._running = False
+                self.progress.setVisible(False)
                 self._apply_error(exc)
 
     def clear(self, message: str | None = None) -> None:
@@ -314,6 +373,8 @@ class PetriNetPanel(QWidget):
         self._final_marking = None
         self._model_name = ""
         self._svg_bytes = None
+        self._render_result = None
+        self.progress.setVisible(False)
         self.graphics_view.clear_svg()
         self.content_stack.setCurrentWidget(self.empty_state)
         self.empty_state.title.setText("Belum ada model")
@@ -321,6 +382,9 @@ class PetriNetPanel(QWidget):
             "Jalankan Alpha Miner atau Inductive Miner pada halaman Process Discovery."
         )
         self.model_label.setText("Model aktif: Belum ada")
+        self.diagnostics_label.setText(
+            "Places: 0 | Transitions: 0 | Arcs: 0 | Layout: Waiting"
+        )
         if message:
             self.status_banner.set_idle(message)
         elif self._store is None:
@@ -347,6 +411,7 @@ class PetriNetPanel(QWidget):
             self.state == "ready"
             and self._net is not None
             and self._svg_bytes is not None
+            and self._render_result is not None
             and self.graphics_view.has_svg
         )
 
@@ -371,10 +436,8 @@ class PetriNetPanel(QWidget):
             self.status_banner.set_error("Format ekspor harus SVG atau PNG.")
             return
 
-        net = self._net
-        initial_marking = self._initial_marking
-        final_marking = self._final_marking
-        if net is None or initial_marking is None or final_marking is None:
+        render_result = self._render_result
+        if render_result is None:
             return
 
         generation = self._generation
@@ -386,12 +449,7 @@ class PetriNetPanel(QWidget):
 
         def job() -> Path | None:
             try:
-                return export_petri_net_image(
-                    net,
-                    initial_marking,
-                    final_marking,
-                    destination,
-                )
+                return export_render_result(render_result, destination)
             except BaseException as exc:
                 errors.append(exc)
                 return None
@@ -425,6 +483,8 @@ class PetriNetPanel(QWidget):
     def _apply_error(self, error: BaseException) -> None:
         message = self._error_message(error)
         self._svg_bytes = None
+        self._render_result = None
+        self.progress.setVisible(False)
         self.graphics_view.clear_svg()
         self.content_stack.setCurrentWidget(self.empty_state)
         self.empty_state.title.setText("Visualisasi gagal")
@@ -454,6 +514,7 @@ class PetriNetPanel(QWidget):
             self.zoom_in_button,
             self.fit_button,
             self.reset_zoom_button,
+            self.relayout_button,
             self.export_button,
         ):
             button.setEnabled(ready)
