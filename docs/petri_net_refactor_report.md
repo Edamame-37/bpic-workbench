@@ -92,9 +92,11 @@ File yang diuji:
 | Miner | Place | Transition | Arc | Profile | Hard | Blocker | Crossing | Preview | Panel |
 | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | --- |
 | Alpha | 12 | 26 | 55 | spline-extra-wide-feedback | 0 | 0 | 41 | tidak | ok |
-| Inductive | 55 | 87 | 184 | polyline-spacious | 0 | 0 | 0 | tidak | ok |
+| Inductive | 55 | 87 | 184 | polyline-wide | 0 | 0 | 0 | tidak | ok |
 
-Alpha Miner membutuhkan 32,755 detik untuk discovery dan 3,715 detik untuk layout. Inductive Miner membutuhkan 77,775 detik untuk discovery dan 1,990 detik untuk layout. Ekspor SVG/PNG keduanya tervalidasi; Alpha menghasilkan 79.306/367.815 byte dan Inductive 176.351/912.199 byte. Crossing Alpha tetap dilaporkan sebagai soft metric dan tidak menyebabkan diagram disembunyikan.
+Alpha Miner membutuhkan 32,755 detik untuk discovery dan 3,715 detik untuk layout. Verifikasi Inductive terbaru membutuhkan 110,049 detik untuk discovery dan 3,283 detik untuk layout. Ekspor SVG/PNG keduanya tervalidasi; Alpha menghasilkan 79.306/367.815 byte dan Inductive 175.629/908.659 byte. Crossing Alpha tetap dilaporkan sebagai soft metric dan tidak menyebabkan diagram disembunyikan.
+
+Viewport Inductive 1600×900 dibuka pada skala 20%, bukan lagi overview sangat kecil. `Fit to View` menghasilkan overview 12,66% pada run aktual dan Zoom In menaikkannya menjadi 15,19%. Unit test tambahan mencakup scene 24.000×6.500 dengan overview di bawah 10% dan membuktikan Zoom In pertama kembali ke 10%.
 
 ## Benchmark aktual
 
@@ -124,6 +126,10 @@ Hasil Alpha Miner pada sumber BPI Challenge 2017 yang sama:
 
 ![BPI Challenge 2017 Alpha setelah perbaikan](screenshots/petri-refactor-bpi2017-alpha-after.png)
 
+Inductive Miner pada skala awal terbaca 20%:
+
+![BPI Challenge 2017 Inductive setelah perbaikan](screenshots/petri-refactor-bpi2017-inductive-after.png)
+
 Perubahan yang terlihat:
 
 - transition visible mempunyai ukuran minimum dan padding konsisten;
@@ -140,10 +146,10 @@ Perubahan yang terlihat:
 python manage.py test -q
 python scripts/benchmark_petri_layout.py --repeats 3
 python scripts/capture_petri_refactor_screenshots.py
-python scripts/verify_bpi2017_petri_layout.py "C:\Users\ra07z\Downloads\BPI Challenge 2017_1_all\BPI Challenge 2017.xes.gz" --require-hard-valid
+python scripts/verify_bpi2017_petri_layout.py "C:\Users\ra07z\Downloads\BPI Challenge 2017_1_all\BPI Challenge 2017.xes.gz" --require-hard-valid --screenshot-directory docs\screenshots
 ```
 
-Hasil full suite: `286 passed, 1 warning in 56.22s`. Warning berasal dari dependency opsional PM4Py `r4pm`; fallback `rustxes` tetap digunakan dan tidak memengaruhi hasil layout.
+Hasil full suite: `287 passed, 1 warning in 57.60s`. Warning berasal dari dependency opsional PM4Py `r4pm`; fallback `rustxes` tetap digunakan dan tidak memengaruhi hasil layout.
 
 ## Keterbatasan
 

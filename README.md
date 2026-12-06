@@ -125,6 +125,8 @@ python scripts/capture_petri_refactor_screenshots.py
 python scripts/verify_bpi2017_petri_layout.py "C:\path\to\BPI Challenge 2017.xes.gz" --require-hard-valid
 ```
 
+Model besar dibuka pada skala awal minimal 20% agar node dan edge tetap terlihat. `Fit to View` menampilkan overview penuh dan boleh berada di bawah 10%; Zoom In pertama akan kembali ke rentang navigasi normal bila overview terlalu kecil.
+
 Hasil audit, metrik fixture, benchmark aktual, dan perbandingan visual tersedia di
 [`docs/petri_net_refactor_report.md`](docs/petri_net_refactor_report.md).
 
