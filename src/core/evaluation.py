@@ -261,6 +261,160 @@ def _interpret_soundness_output(raw_result: Any) -> SoundnessEvaluation:
     )
 
 
+def check_soundness_by_reachability(
+    net: PetriNet,
+    im: Marking,
+    fm: Marking,
+    *,
+    max_seconds: float | None = None,
+) -> SoundnessEvaluation:
+    """Soundness menurut definisi (van der Aalst) dari reachability graph PM4Py.
+
+    Dipakai sebagai cadangan bila Woflan (pm4py.check_soundness) melebihi batas
+    waktu. Syarat yang diperiksa pada workflow net:
+    1. option to complete: final marking dapat dicapai dari setiap marking yang reachable;
+    2. proper completion: tidak ada marking reachable yang mencakup final marking
+       tetapi masih menyisakan token lain;
+    3. no dead transitions: setiap transition dapat dijalankan pada suatu marking reachable.
+    Ruang state ditelusuri dengan ``ClassicSemantics`` PM4Py (enabled_transitions dan
+    weak_execute), tanpa algoritma Petri net buatan sendiri.
+    """
+    from pm4py.objects.petri_net.semantics import ClassicSemantics
+    import time
+
+    method = "reachability graph PM4Py (semantik ClassicSemantics)"
+    wf_error = _workflow_net_error(net, im, fm)
+    if wf_error is not None:
+        return SoundnessEvaluation(
+            status="Not Sound",
+            is_sound=False,
+            diagnostics=(f"Bukan workflow net: {wf_error}",),
+            reason=method,
+        )
+
+    semantics = ClassicSemantics()
+    started = time.monotonic()
+    incoming: dict[Any, None] = {im: None}
+    outgoing: dict[Any, dict[Any, Any]] = {}
+    stack = [im]
+    while stack:
+        if max_seconds and time.monotonic() - started >= max_seconds:
+            return SoundnessEvaluation(
+                status="N/A",
+                is_sound=None,
+                reason=(
+                    f"Reachability graph belum selesai dibangun dalam {max_seconds:g} detik "
+                    f"({len(incoming):,} marking ditemukan); ruang state model terlalu besar "
+                    f"atau net tidak bounded."
+                ),
+            )
+        marking = stack.pop()
+        edges: dict[Any, Any] = {}
+        for transition in semantics.enabled_transitions(net, marking):
+            successor = semantics.weak_execute(transition, net, marking)
+            edges[transition] = successor
+            if successor not in incoming:
+                incoming[successor] = None
+                stack.append(successor)
+        outgoing[marking] = edges
+
+    markings = list(incoming)
+    problems: list[str] = []
+
+    final_reached = fm in incoming
+    if not final_reached:
+        problems.append("Final marking tidak pernah tercapai dari initial marking.")
+    else:
+        predecessors: dict[Any, list[Any]] = {m: [] for m in markings}
+        for source, edges in outgoing.items():
+            for target in edges.values():
+                predecessors[target].append(source)
+        can_finish = {fm}
+        stack = [fm]
+        while stack:
+            current = stack.pop()
+            for previous in predecessors[current]:
+                if previous not in can_finish:
+                    can_finish.add(previous)
+                    stack.append(previous)
+        stuck = len(markings) - len(can_finish)
+        if stuck:
+            problems.append(
+                f"Option to complete dilanggar: {stuck:,} marking reachable tidak dapat "
+                f"mencapai final marking (deadlock/livelock)."
+            )
+
+    improper = [
+        m for m in markings
+        if m != fm and all(m.get(p, 0) >= n for p, n in fm.items())
+    ]
+    if improper:
+        problems.append(
+            f"Proper completion dilanggar: {len(improper):,} marking mencapai final "
+            f"place tetapi masih menyisakan token lain."
+        )
+
+    fired = {t for edges in outgoing.values() for t in edges}
+    dead = sorted(
+        str(t.label or t.name) for t in net.transitions if t not in fired
+    )
+    if dead:
+        problems.append(f"Dead transitions ({len(dead)}): {', '.join(dead)}")
+
+    summary = (
+        f"Diperiksa dengan {method}: {len(markings):,} marking reachable, "
+        f"{sum(len(e) for e in outgoing.values()):,} perpindahan."
+    )
+    if problems:
+        return SoundnessEvaluation(
+            status="Not Sound",
+            is_sound=False,
+            diagnostics=(summary, *problems),
+        )
+    return SoundnessEvaluation(
+        status="Sound",
+        is_sound=True,
+        diagnostics=(
+            summary,
+            "Option to complete, proper completion, dan no dead transitions terpenuhi.",
+        ),
+    )
+
+
+def _workflow_net_error(net: PetriNet, im: Marking, fm: Marking) -> str | None:
+    """Pesan bila net bukan workflow net (satu source, satu sink, semua node terhubung)."""
+    if len(im) != 1 or sum(im.values()) != 1:
+        return "initial marking harus berisi tepat satu token pada satu place."
+    if len(fm) != 1 or sum(fm.values()) != 1:
+        return "final marking harus berisi tepat satu token pada satu place."
+    source = next(iter(im))
+    sink = next(iter(fm))
+    if source.in_arcs:
+        return f"place awal '{source.name}' memiliki arc masuk."
+    if sink.out_arcs:
+        return f"place akhir '{sink.name}' memiliki arc keluar."
+
+    def walk(start: Any, forward: bool) -> set[Any]:
+        seen = {start}
+        stack = [start]
+        while stack:
+            node = stack.pop()
+            arcs = node.out_arcs if forward else node.in_arcs
+            for arc in arcs:
+                nxt = arc.target if forward else arc.source
+                if nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        return seen
+
+    nodes = set(net.places) | set(net.transitions)
+    if nodes - walk(source, True):
+        return "ada node yang tidak dapat dicapai dari place awal."
+    if nodes - walk(sink, False):
+        return "ada node yang tidak dapat mencapai place akhir."
+    return None
+
+
 def _check_soundness_in_process(
     net: PetriNet, im: Marking, fm: Marking
 ) -> SoundnessEvaluation:
@@ -277,11 +431,16 @@ def _check_soundness_in_process(
     return _interpret_soundness_output(raw_result)
 
 
-def _soundness_subprocess_entry(payload: bytes, connection: Any) -> None:
+def _soundness_subprocess_entry(
+    payload: bytes, connection: Any, mode: str = "woflan", max_seconds: float | None = None
+) -> None:
     """Dijalankan di proses anak: periksa soundness, kirim hasil sederhana."""
     try:
         net, im, fm = pickle.loads(payload)
-        result = _check_soundness_in_process(net, im, fm)
+        if mode == "reachability":
+            result = check_soundness_by_reachability(net, im, fm, max_seconds=max_seconds)
+        else:
+            result = _check_soundness_in_process(net, im, fm)
         connection.send(
             (result.status, result.is_sound, tuple(result.diagnostics), result.reason)
         )
@@ -294,8 +453,21 @@ def _soundness_subprocess_entry(payload: bytes, connection: Any) -> None:
         connection.close()
 
 
+_MODE_LABELS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "woflan": "pm4py.check_soundness",
+        "reachability": "reachability graph PM4Py",
+    }
+)
+
+
 def _check_soundness_with_timeout(
-    net: PetriNet, im: Marking, fm: Marking, timeout_seconds: float
+    net: PetriNet,
+    im: Marking,
+    fm: Marking,
+    timeout_seconds: float,
+    *,
+    mode: str = "woflan",
 ) -> SoundnessEvaluation:
     """Jalankan check_soundness di proses terpisah dan hentikan bila melewati batas."""
     try:
@@ -311,7 +483,7 @@ def _check_soundness_with_timeout(
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(
         target=_soundness_subprocess_entry,
-        args=(payload, sender),
+        args=(payload, sender, mode, timeout_seconds),
         daemon=True,
     )
     try:
@@ -332,8 +504,8 @@ def _check_soundness_with_timeout(
                 status="N/A",
                 is_sound=None,
                 reason=(
-                    f"Pemeriksaan soundness (pm4py.check_soundness) melebihi batas waktu "
-                    f"{timeout_seconds:g} detik sehingga dihentikan. Status tidak dapat "
+                    f"Pemeriksaan soundness ({_MODE_LABELS.get(mode, mode)}) melebihi batas "
+                    f"waktu {timeout_seconds:g} detik sehingga dihentikan. Status tidak dapat "
                     f"ditentukan untuk model ini."
                 ),
             )
@@ -369,12 +541,16 @@ def evaluate_soundness(
     fm: Marking | None,
     *,
     timeout_seconds: float | None = None,
+    fallback_timeout_seconds: float | None = None,
 ) -> SoundnessEvaluation:
     """Status soundness dari pm4py.check_soundness.
 
     ``timeout_seconds=None`` menjalankan pemeriksaan di proses yang sama (tanpa
     batas waktu). Nilai positif menjalankannya di proses terpisah yang dihentikan
-    bila melewati batas, dan hasilnya menjadi N/A beserta alasannya.
+    bila melewati batas. Bila ``fallback_timeout_seconds`` diisi dan Woflan
+    melewati batas, status ditentukan dari reachability graph PM4Py (dengan batas
+    waktu sendiri); keterangan metode tercantum pada diagnostik. Bila keduanya
+    gagal, hasilnya N/A beserta alasannya.
     """
     validation_error = _validate_petri_net_inputs(net, im, fm)
     if validation_error is not None:
@@ -389,7 +565,32 @@ def evaluate_soundness(
         return _check_soundness_in_process(net, im, fm)
     if timeout_seconds <= 0:
         raise ValueError("timeout_seconds harus positif atau None.")
-    return _check_soundness_with_timeout(net, im, fm, timeout_seconds)
+
+    primary = _check_soundness_with_timeout(net, im, fm, timeout_seconds)
+    timed_out = primary.status == "N/A" and "melebihi batas waktu" in primary.reason
+    if not timed_out or not fallback_timeout_seconds:
+        return primary
+    if fallback_timeout_seconds <= 0:
+        raise ValueError("fallback_timeout_seconds harus positif atau None.")
+
+    fallback = _check_soundness_with_timeout(
+        net, im, fm, fallback_timeout_seconds, mode="reachability"
+    )
+    note = (
+        f"pm4py.check_soundness (Woflan) melebihi batas waktu {timeout_seconds:g} detik; "
+        f"status ditentukan dengan memeriksa definisi soundness pada reachability graph PM4Py."
+    )
+    if fallback.status == "N/A":
+        return SoundnessEvaluation(
+            status="N/A",
+            is_sound=None,
+            reason=f"{primary.reason} Cadangan reachability graph juga gagal: {fallback.reason}",
+        )
+    return SoundnessEvaluation(
+        status=fallback.status,
+        is_sound=fallback.is_sound,
+        diagnostics=(note, *fallback.diagnostics),
+    )
 
 
 def _na_metric(dimension: str, reason: str) -> QualityMetric:
@@ -553,7 +754,9 @@ def evaluate_model(
     timeout = (
         soundness_timeout_seconds() if soundness_timeout == "default" else soundness_timeout
     )
-    soundness = evaluate_soundness(net, im, fm, timeout_seconds=timeout)
+    soundness = evaluate_soundness(
+        net, im, fm, timeout_seconds=timeout, fallback_timeout_seconds=timeout
+    )
     simplicity = evaluate_simplicity(net, im, fm)
 
     if log_error is not None:
