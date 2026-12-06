@@ -3,6 +3,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 import math
+import multiprocessing
+import os
+import pickle
 from types import MappingProxyType
 from typing import Any, Final, Literal
 import warnings
@@ -22,6 +25,24 @@ VALID_SOUNDNESS_STATUSES: Final[frozenset[str]] = frozenset(
     {"Sound", "Not Sound", "N/A"}
 )
 VALID_METRIC_STATUSES: Final[frozenset[str]] = frozenset({"ok", "na"})
+
+# Batas waktu pemeriksaan soundness (detik). Woflan pada model dengan banyak
+# transisi silent (mis. Inductive Miner pada Sepsis Log) dapat berjalan sangat
+# lama; lewat batas ini hasilnya N/A beserta alasannya, bukan nilai lain.
+# Dapat diubah lewat variabel lingkungan BPIC_SOUNDNESS_TIMEOUT.
+DEFAULT_SOUNDNESS_TIMEOUT_SECONDS: Final[float] = 120.0
+
+
+def soundness_timeout_seconds() -> float | None:
+    """Batas waktu aktif; nilai <= 0 pada env berarti tanpa batas waktu."""
+    raw = os.environ.get("BPIC_SOUNDNESS_TIMEOUT", "").strip()
+    if not raw:
+        return DEFAULT_SOUNDNESS_TIMEOUT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_SOUNDNESS_TIMEOUT_SECONDS
+    return value if value > 0 else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,31 +223,8 @@ def _extract_soundness_diagnostics(raw_detail: Any) -> tuple[str, ...]:
     return (str(raw_detail).strip(),) if str(raw_detail).strip() else ()
 
 
-def evaluate_soundness(
-    net: PetriNet | None,
-    im: Marking | None,
-    fm: Marking | None,
-) -> SoundnessEvaluation:
-    validation_error = _validate_petri_net_inputs(net, im, fm)
-    if validation_error is not None:
-        return SoundnessEvaluation(
-            status="N/A",
-            is_sound=None,
-            reason=validation_error,
-        )
-
-    assert net is not None and im is not None and fm is not None
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            raw_result = pm4py.check_soundness(net, im, fm)
-    except Exception as exc:
-        return SoundnessEvaluation(
-            status="N/A",
-            is_sound=None,
-            reason=_format_exception(exc),
-        )
-
+def _interpret_soundness_output(raw_result: Any) -> SoundnessEvaluation:
+    """Ubah keluaran pm4py.check_soundness (tuple atau bool) menjadi status."""
     if isinstance(raw_result, tuple):
         if len(raw_result) == 0 or not isinstance(raw_result[0], bool):
             return SoundnessEvaluation(
@@ -261,6 +259,137 @@ def evaluate_soundness(
         is_sound=is_sound,
         diagnostics=diagnostics,
     )
+
+
+def _check_soundness_in_process(
+    net: PetriNet, im: Marking, fm: Marking
+) -> SoundnessEvaluation:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            raw_result = pm4py.check_soundness(net, im, fm)
+    except Exception as exc:
+        return SoundnessEvaluation(
+            status="N/A",
+            is_sound=None,
+            reason=_format_exception(exc),
+        )
+    return _interpret_soundness_output(raw_result)
+
+
+def _soundness_subprocess_entry(payload: bytes, connection: Any) -> None:
+    """Dijalankan di proses anak: periksa soundness, kirim hasil sederhana."""
+    try:
+        net, im, fm = pickle.loads(payload)
+        result = _check_soundness_in_process(net, im, fm)
+        connection.send(
+            (result.status, result.is_sound, tuple(result.diagnostics), result.reason)
+        )
+    except BaseException as exc:  # pragma: no cover - dilaporkan ke proses induk
+        try:
+            connection.send(("N/A", None, (), _format_exception(exc)))
+        except Exception:
+            pass
+    finally:
+        connection.close()
+
+
+def _check_soundness_with_timeout(
+    net: PetriNet, im: Marking, fm: Marking, timeout_seconds: float
+) -> SoundnessEvaluation:
+    """Jalankan check_soundness di proses terpisah dan hentikan bila melewati batas."""
+    try:
+        payload = pickle.dumps((net, im, fm))
+    except Exception as exc:
+        return SoundnessEvaluation(
+            status="N/A",
+            is_sound=None,
+            reason=f"Model tidak dapat dikirim ke proses pemeriksa ({_format_exception(exc)}).",
+        )
+
+    context = multiprocessing.get_context("spawn")
+    receiver, sender = context.Pipe(duplex=False)
+    process = context.Process(
+        target=_soundness_subprocess_entry,
+        args=(payload, sender),
+        daemon=True,
+    )
+    try:
+        process.start()
+    except Exception as exc:
+        receiver.close()
+        sender.close()
+        return SoundnessEvaluation(
+            status="N/A",
+            is_sound=None,
+            reason=f"Proses pemeriksa soundness gagal dijalankan ({_format_exception(exc)}).",
+        )
+    sender.close()
+
+    try:
+        if not receiver.poll(timeout_seconds):
+            return SoundnessEvaluation(
+                status="N/A",
+                is_sound=None,
+                reason=(
+                    f"Pemeriksaan soundness (pm4py.check_soundness) melebihi batas waktu "
+                    f"{timeout_seconds:g} detik sehingga dihentikan. Status tidak dapat "
+                    f"ditentukan untuk model ini."
+                ),
+            )
+        status, is_sound, diagnostics, reason = receiver.recv()
+        return SoundnessEvaluation(
+            status=status,
+            is_sound=is_sound,
+            diagnostics=tuple(diagnostics),
+            reason=reason,
+        )
+    except (EOFError, OSError):
+        return SoundnessEvaluation(
+            status="N/A",
+            is_sound=None,
+            reason=(
+                "Proses pemeriksa soundness berhenti tanpa hasil "
+                f"(exit code {process.exitcode})."
+            ),
+        )
+    finally:
+        receiver.close()
+        if process.is_alive():
+            process.terminate()
+        process.join(5)
+        if process.is_alive():  # pragma: no cover - terminate biasanya cukup
+            process.kill()
+            process.join(5)
+
+
+def evaluate_soundness(
+    net: PetriNet | None,
+    im: Marking | None,
+    fm: Marking | None,
+    *,
+    timeout_seconds: float | None = None,
+) -> SoundnessEvaluation:
+    """Status soundness dari pm4py.check_soundness.
+
+    ``timeout_seconds=None`` menjalankan pemeriksaan di proses yang sama (tanpa
+    batas waktu). Nilai positif menjalankannya di proses terpisah yang dihentikan
+    bila melewati batas, dan hasilnya menjadi N/A beserta alasannya.
+    """
+    validation_error = _validate_petri_net_inputs(net, im, fm)
+    if validation_error is not None:
+        return SoundnessEvaluation(
+            status="N/A",
+            is_sound=None,
+            reason=validation_error,
+        )
+
+    assert net is not None and im is not None and fm is not None
+    if timeout_seconds is None:
+        return _check_soundness_in_process(net, im, fm)
+    if timeout_seconds <= 0:
+        raise ValueError("timeout_seconds harus positif atau None.")
+    return _check_soundness_with_timeout(net, im, fm, timeout_seconds)
 
 
 def _na_metric(dimension: str, reason: str) -> QualityMetric:
@@ -406,7 +535,10 @@ def evaluate_model(
     fm: Marking | None,
     *,
     model_name: str = "",
+    soundness_timeout: float | None | Literal["default"] = "default",
 ) -> ModelEvaluationResult:
+    """Evaluasi F11-F12. ``soundness_timeout='default'`` memakai
+    ``soundness_timeout_seconds()``; ``None`` berarti tanpa batas waktu."""
     pm4py_version = str(getattr(pm4py, "__version__", "unknown"))
 
     try:
@@ -418,7 +550,10 @@ def evaluate_model(
         case_count, event_count = 0, 0
         log_error = f"Gagal menyiapkan event log untuk evaluasi ({_format_exception(exc)})"
 
-    soundness = evaluate_soundness(net, im, fm)
+    timeout = (
+        soundness_timeout_seconds() if soundness_timeout == "default" else soundness_timeout
+    )
+    soundness = evaluate_soundness(net, im, fm, timeout_seconds=timeout)
     simplicity = evaluate_simplicity(net, im, fm)
 
     if log_error is not None:
