@@ -1,3 +1,13 @@
+## 👥 Anggota Tim
+
+| No | Nama | NIM |
+|----|------|-----|
+| 1 | Syifa Aeni Mudrikah | 24060124120043 |
+| 2 | Silvani Salsabilla | 24060124130066 |
+| 3 | Puti Shasta Khafiyani | 24060124140132 |
+| 4 | Aron Sorimuda Johanes Pasaribu | 24060124130086 |
+| 5 | Rafa Azlan | 24060124140126 |
+
 # BPIC Workbench
 
 Aplikasi desktop untuk mengimpor event log XES dengan PM4Py, menjalankan analisis Tahap 1 (general-purpose & BPIC17), melakukan process discovery (Alpha Miner & Inductive Miner), mengevaluasi soundness serta empat dimensi kualitas model, menelusuri evidence per case/event, dan mengekspor hasil ke CSV.
