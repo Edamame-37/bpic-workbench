@@ -47,6 +47,7 @@ class PetriNetGraphicsView(QGraphicsView):
     zoom_changed = Signal(float)
     MIN_SCALE = 0.1
     MAX_SCALE = 4.0
+    INITIAL_READABLE_SCALE = 0.2
     ZOOM_STEP = 1.2
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -54,6 +55,8 @@ class PetriNetGraphicsView(QGraphicsView):
         self._scene = QGraphicsScene(self)
         self._renderer: QSvgRenderer | None = None
         self._svg_item: QGraphicsSvgItem | None = None
+        self._overview_scale = 1.0
+        self._opened_at_readable_scale = False
         self.setScene(self._scene)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -77,6 +80,14 @@ class PetriNetGraphicsView(QGraphicsView):
     def current_scale(self) -> float:
         return float(self.transform().m11())
 
+    @property
+    def overview_scale(self) -> float:
+        return self._overview_scale
+
+    @property
+    def opened_at_readable_scale(self) -> bool:
+        return self._opened_at_readable_scale
+
     def load_svg(self, svg_bytes: bytes) -> None:
         renderer = QSvgRenderer(QByteArray(svg_bytes), self)
         if not renderer.isValid():
@@ -91,7 +102,7 @@ class PetriNetGraphicsView(QGraphicsView):
         self._scene.setSceneRect(bounds.adjusted(-24, -24, 24, 24))
         self._renderer = renderer
         self._svg_item = item
-        self.fit_to_view()
+        self.open_readable_view()
 
     def clear_svg(self) -> None:
         self._scene.clear()
@@ -99,6 +110,8 @@ class PetriNetGraphicsView(QGraphicsView):
             self._renderer.deleteLater()
         self._renderer = None
         self._svg_item = None
+        self._overview_scale = 1.0
+        self._opened_at_readable_scale = False
         self.resetTransform()
         self._scene.setSceneRect(QRectF())
         self.zoom_changed.emit(1.0)
@@ -110,10 +123,23 @@ class PetriNetGraphicsView(QGraphicsView):
         self.zoom_by(1.0 / self.ZOOM_STEP)
 
     def zoom_by(self, factor: float) -> None:
-        target_scale = self.current_scale * factor
-        if target_scale < self.MIN_SCALE or target_scale > self.MAX_SCALE:
+        current_scale = self.current_scale
+        if current_scale <= 0:
             return
-        self.scale(factor, factor)
+        if factor > 1.0 and current_scale < self.MIN_SCALE:
+            adjusted_factor = self.MIN_SCALE / current_scale
+        else:
+            target_scale = current_scale * factor
+            if target_scale > self.MAX_SCALE:
+                adjusted_factor = self.MAX_SCALE / current_scale
+            elif target_scale < self.MIN_SCALE:
+                if factor < 1.0 and current_scale > self.MIN_SCALE:
+                    adjusted_factor = self.MIN_SCALE / current_scale
+                else:
+                    return
+            else:
+                adjusted_factor = factor
+        self.scale(adjusted_factor, adjusted_factor)
         self.zoom_changed.emit(self.current_scale)
 
     def fit_to_view(self) -> None:
@@ -121,6 +147,25 @@ class PetriNetGraphicsView(QGraphicsView):
             return
         self.resetTransform()
         self.fitInView(self._scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        self._overview_scale = self.current_scale
+        self._opened_at_readable_scale = False
+        self.zoom_changed.emit(self.current_scale)
+
+    def open_readable_view(self) -> None:
+        """Open large diagrams legibly while preserving full overview on demand."""
+
+        if not self.has_svg or self._svg_item is None:
+            return
+        self.resetTransform()
+        self.fitInView(self._scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        self._overview_scale = self.current_scale
+        self._opened_at_readable_scale = (
+            self._overview_scale < self.INITIAL_READABLE_SCALE
+        )
+        if self._opened_at_readable_scale:
+            self.resetTransform()
+            self.scale(self.INITIAL_READABLE_SCALE, self.INITIAL_READABLE_SCALE)
+            self.centerOn(self._scene.sceneRect().center())
         self.zoom_changed.emit(self.current_scale)
 
     def reset_zoom(self) -> None:
@@ -333,6 +378,12 @@ class PetriNetPanel(QWidget):
             self.content_stack.setCurrentWidget(self.graphics_view)
             diagnostics = result.diagnostics
             spec = result.spec
+            readable_view_message = ""
+            if self.graphics_view.opened_at_readable_scale:
+                readable_view_message = (
+                    f" Model besar dibuka pada {self.graphics_view.current_scale * 100:.0f}% "
+                    "agar terbaca; Fit to View menampilkan overview penuh."
+                )
             self.diagnostics_label.setText(
                 f"Places: {spec.place_count} | Transitions: {spec.transition_count} | "
                 f"Arcs: {len(spec.arcs)} | Profile: {result.profile.name} | "
@@ -345,11 +396,13 @@ class PetriNetPanel(QWidget):
                     f"{diagnostics.violation_summary()}, "
                     f"crossings={diagnostics.edge_crossings}, "
                     f"profile={result.profile.name}. Topologi tetap dipertahankan."
+                    f"{readable_view_message}"
                 )
             else:
                 self.status_banner.set_success(
                     f"{self._model_name} siap; {diagnostics.summary()}. "
                     "Gunakan zoom, fit, atau drag untuk menelusuri model."
+                    f"{readable_view_message}"
                 )
             self._set_state("ready")
             self._refresh_controls()
