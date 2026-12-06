@@ -92,21 +92,24 @@ def test_invalid_model_is_rejected(
 
 def test_missing_graphviz_has_actionable_message(monkeypatch) -> None:
     net, initial_marking, final_marking = _simple_model()
-    monkeypatch.setattr(viz_module.shutil, "which", lambda _name: None)
-    monkeypatch.setattr(viz_module, "_graphviz_candidates", lambda: ())
+
+    def unavailable():
+        raise viz_module.GraphvizLayoutError(
+            "Graphviz tidak ditemukan. Pastikan perintah 'dot -V' dapat dijalankan."
+        )
+
+    monkeypatch.setattr(viz_module, "find_graphviz", unavailable)
 
     with pytest.raises(PetriNetVisualizationError, match="dot -V"):
-        render_petri_net_svg(net, initial_marking, final_marking)
+        ensure_graphviz_available()
 
 
 def test_renderer_exception_is_wrapped(monkeypatch) -> None:
     net, initial_marking, final_marking = _simple_model()
-    monkeypatch.setattr(viz_module, "ensure_graphviz_available", lambda: Path("dot"))
-
     def fail(*_args, **_kwargs):
         raise RuntimeError("layout failed")
 
-    monkeypatch.setattr(viz_module.visualizer, "apply", fail)
+    monkeypatch.setattr(viz_module, "_render_validated", fail)
     with pytest.raises(PetriNetVisualizationError, match="layout failed"):
         render_petri_net_svg(net, initial_marking, final_marking)
 

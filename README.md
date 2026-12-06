@@ -72,7 +72,7 @@ Alur penggunaan:
 5. Jalankan analisis Urutan Cancel-Accept.
 6. Pilih case hasil dan buka Case Explorer untuk melihat trace lengkap serta event yang disorot.
 7. Buka `Process Discovery` (`Ctrl+9`) untuk menjalankan Alpha Miner atau Inductive Miner (`noise_threshold=0.0`) pada log aktif.
-8. Buka `Visualisasi Model` (`Ctrl+Shift+9`) untuk memeriksa place, transition, arc, initial/final marking, menggunakan zoom/pan/fit, atau mengekspor model ke SVG/PNG.
+8. Buka `Visualisasi Model` (`Ctrl+Shift+9`) untuk memeriksa place, transition, arc, initial/final marking. Layout hierarkis divalidasi otomatis; gunakan zoom/pan/fit, `Relayout`, footer diagnostik, atau ekspor model ke SVG/PNG. Model padat memakai spacing fallback hingga 4.0×; kandidat yang hanya aman sebagai preview ditandai banner kuning dan tidak diklaim sebagai layout valid.
 9. Buka `Evaluasi Model` (`Ctrl+0`) untuk memeriksa soundness (F11) dan empat dimensi kualitas model: fitness, precision, generalization, dan simplicity (F12).
 10. Buka Export, pilih direktori, lalu ekspor setelah delapan hasil Tahap 1 tersedia.
 
@@ -113,10 +113,24 @@ Atau jalankan lapisan tertentu:
 python -m pytest tests/test_export.py -q
 python -m pytest tests/test_integration.py -q
 python -m pytest tests/test_petri_net_viz.py tests/test_petri_net_panel.py -q
+python -m pytest tests/test_petri_net_semantics.py tests/test_petri_net_layout.py tests/test_petri_net_geometry.py -q
 python -m pytest tests/test_tahap2_integration.py -q
 ```
 
-Pengujian sintetis mencakup T01–T15, callback worker pada GUI thread, dataset switching, reset/rerun, Case Explorer, dan pembacaan ulang CSV. Validasi angka BPIC17 asli tetap memerlukan file dataset yang disepakati beserta pencatatan nama, ukuran, SHA-256, dan versi environment.
+Benchmark layout dan regenerasi screenshot audit:
+
+```powershell
+python scripts/benchmark_petri_layout.py --repeats 3
+python scripts/capture_petri_refactor_screenshots.py
+python scripts/verify_bpi2017_petri_layout.py "C:\path\to\BPI Challenge 2017.xes.gz" --require-hard-valid
+```
+
+Model besar dibuka pada skala awal minimal 20% agar node dan edge tetap terlihat. `Fit to View` menampilkan overview penuh dan boleh berada di bawah 10%; Zoom In pertama akan kembali ke rentang navigasi normal bila overview terlalu kecil.
+
+Hasil audit, metrik fixture, benchmark aktual, dan perbandingan visual tersedia di
+[`docs/petri_net_refactor_report.md`](docs/petri_net_refactor_report.md).
+
+Pengujian sintetis mencakup T01–T15, callback worker pada GUI thread, dataset switching, reset/rerun, Case Explorer, dan pembacaan ulang CSV. Script verifikasi XES mencatat nama, SHA-256, ukuran model, profile, hard violation, crossing, status GUI, serta validitas ekspor SVG/PNG.
 
 ## Struktur
 
@@ -137,5 +151,5 @@ tests/                  unit, GUI, integration, dan reliability tests
 - Case ID dan row ID dipertahankan sebagai identifier, termasuk leading zero.
 - Dataset BPIC17 asli belum tersedia di repository dan hasil numerik asli belum diverifikasi.
 - PM4Py dapat menampilkan warning dependency opsional `r4pm`; fallback `rustxes` tetap digunakan.
-- Visualisasi dan ekspor Petri net memerlukan executable Graphviz `dot` pada `PATH`; aplikasi menampilkan petunjuk `dot -V` jika runtime belum tersedia.
+- Visualisasi dan ekspor Petri net memerlukan executable Graphviz `dot`; aplikasi mendeteksi `PATH` dan lokasi instalasi Windows standar, lalu menampilkan petunjuk `dot -V` jika runtime belum tersedia.
 - Tinjau ketentuan lisensi PM4Py sebelum distribusi aplikasi di luar konteks repository ini.
