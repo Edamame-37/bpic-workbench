@@ -12,7 +12,7 @@ from src.core.petri_layout.model import adapt_pm4py_model
 from src.core.petri_layout.pipeline import PetriNetRenderResult
 from src.core.petri_layout.validation import LayoutDiagnostics
 from src.gui.panels.discovery_panel import DiscoveryPanel
-from src.gui.panels.petri_net_panel import PetriNetPanel
+from src.gui.panels.petri_net_panel import PetriNetGraphicsView, PetriNetPanel
 from tests.test_discovery import sample_store
 from tests.test_petri_net_viz import _simple_model
 
@@ -24,6 +24,13 @@ VALID_SVG = b"""<?xml version="1.0" encoding="UTF-8"?>
   <circle cx="40" cy="60" r="20" fill="white" stroke="black"/>
   <rect x="130" y="35" width="80" height="50" fill="white" stroke="black"/>
   <circle cx="280" cy="60" r="20" fill="white" stroke="black"/>
+</svg>"""
+
+WIDE_SVG = b"""<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24000" height="6500"
+     viewBox="0 0 24000 6500">
+  <rect x="20" y="20" width="23960" height="6460" fill="white" stroke="black"/>
+  <circle cx="12000" cy="3250" r="120" fill="white" stroke="black"/>
 </svg>"""
 
 
@@ -106,6 +113,28 @@ def test_zoom_fit_reset_and_pan_controls(monkeypatch) -> None:
     panel.reset_zoom_button.click()
     assert panel.graphics_view.current_scale == 1.0
     assert panel.graphics_view.dragMode() == QGraphicsView.DragMode.ScrollHandDrag
+
+
+def test_large_svg_opens_readably_and_zoom_recovers_from_full_overview() -> None:
+    view = PetriNetGraphicsView()
+    view.resize(1200, 650)
+    view.show()
+    QApplication.processEvents()
+
+    view.load_svg(WIDE_SVG)
+
+    assert view.opened_at_readable_scale
+    assert abs(view.current_scale - view.INITIAL_READABLE_SCALE) < 0.001
+    assert view.overview_scale < view.MIN_SCALE
+
+    view.fit_to_view()
+    assert view.current_scale < view.MIN_SCALE
+
+    view.zoom_in()
+    assert abs(view.current_scale - view.MIN_SCALE) < 0.001
+    view.zoom_in()
+    assert view.current_scale > view.MIN_SCALE
+    view.close()
 
 
 def test_resize_keeps_the_same_layout_and_model(monkeypatch) -> None:
