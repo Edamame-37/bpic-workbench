@@ -1,4 +1,4 @@
-"""A2 - Panel Process Discovery (F09): Alpha Miner & Inductive Miner.
+"""A2 - Panel Process Discovery (F09) untuk tiga algoritma PM4Py.
 
 Kontrak untuk main window (A5), visualisasi (A3), dan evaluasi (A4):
     panel.set_store(store)                 # dataset baru / None -> semua hasil dihapus
@@ -47,6 +47,7 @@ from src.core.discovery import (
     ALGORITHM_LABELS,
     ALPHA,
     DEFAULT_PARAMETERS,
+    HEURISTICS,
     INDUCTIVE,
     DiscoveryError,
     DiscoveryResult,
@@ -74,6 +75,7 @@ Runner = Callable[
 DEFAULT_SUBSET_SIZE = 500
 PARAMETER_NOTES = {
     ALPHA: "tanpa parameter tambahan.",
+    HEURISTICS: "threshold default PM4Py untuk dependency, AND, dan loop dua langkah.",
     INDUCTIVE: "baseline, tanpa penyaringan noise.",
 }
 
@@ -103,7 +105,7 @@ class DiscoveryPanel(QWidget):
         self.reset_button = SecondaryButton("Reset Model", "reset")
         self.header = PageHeader(
             "Process Discovery",
-            "F09 · Menemukan model Petri net dari event log dengan Alpha Miner dan Inductive Miner (PM4Py).",
+            "F09 · Menemukan model Petri net dengan Alpha, Heuristics, dan Inductive Miner (PM4Py).",
         )
         self.header.actions.addWidget(self.reset_button)
         self.header.actions.addWidget(self.run_button)
@@ -116,10 +118,10 @@ class DiscoveryPanel(QWidget):
         # ---- konfigurasi -------------------------------------------------
         self.config_card = SectionCard(
             "Konfigurasi Discovery",
-            "Kedua algoritma memakai event log dan urutan event yang sama. Satu model dijalankan pada satu waktu.",
+            "Ketiga algoritma memakai event log dan urutan event yang sama. Satu model dijalankan pada satu waktu.",
         )
         self.algorithm_combo = QComboBox()
-        for algorithm_id in (ALPHA, INDUCTIVE):
+        for algorithm_id in (ALPHA, HEURISTICS, INDUCTIVE):
             self.algorithm_combo.addItem(ALGORITHM_LABELS[algorithm_id], algorithm_id)
         self.function_label = QLabel()
         self.function_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -172,7 +174,7 @@ class DiscoveryPanel(QWidget):
         # ---- riwayat -----------------------------------------------------
         self.history_card = SectionCard(
             "Riwayat Eksekusi (dataset aktif)",
-            "Untuk membandingkan Alpha Miner dan Inductive Miner pada log yang sama.",
+            "Untuk membandingkan Alpha, Heuristics, dan Inductive Miner pada log yang sama.",
         )
         self.history_table = QTableWidget(0, 0)
         self._setup_table(self.history_table)
@@ -323,7 +325,7 @@ class DiscoveryPanel(QWidget):
             detail = str(error).strip()
             message = f"{label} gagal: {type(error).__name__}{': ' + detail if detail else ''}"
         hint = (
-            " Coba aktifkan subset case (ukuran sama untuk kedua algoritma) dan catat kendalanya."
+            " Coba aktifkan subset case (ukuran sama untuk ketiga algoritma) dan catat kendalanya."
             if not self.subset_check.isChecked()
             else ""
         )
