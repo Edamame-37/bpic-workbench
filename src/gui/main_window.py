@@ -37,6 +37,11 @@ from src.gui.panels.overview_panel import OverviewPanel
 from src.gui.panels.petri_net_panel import PetriNetPanel
 from src.gui.panels.rework_panel import ReworkPanel
 from src.gui.panels.sequence_panel import SequencePanel
+
+try:  # Panel filtering UAS (A3). Selama belum tersedia, tampilkan placeholder.
+    from src.gui.panels.filtering_panel import FilteringPanel
+except ImportError:  # pragma: no cover - bergantung pada merge panel A3
+    FilteringPanel = None
 from src.gui.worker import WorkerManager
 
 APPLICATION_TITLE = "Process Mining Desktop Workbench"
@@ -87,6 +92,7 @@ class MainWindow(QMainWindow):
 
         self.dataset_panel = DatasetPanel(runner=runner)
         self.overview_panel = OverviewPanel(runner=runner)
+        self.filtering_panel = _build_filtering_panel(runner)
         self.exercise_11_7_panel = Exercise117Panel(runner=runner)
         self.rework_panel = ReworkPanel(runner=runner)
         self.sequence_panel = SequencePanel(runner=runner)
@@ -100,6 +106,7 @@ class MainWindow(QMainWindow):
         self._panels: dict[str, QWidget] = {
             "dataset": self.dataset_panel,
             "overview": self.overview_panel,
+            "filtering": self.filtering_panel,
             "exercise_11_7": self.exercise_11_7_panel,
             "rework": self.rework_panel,
             "sequence": self.sequence_panel,
@@ -170,6 +177,11 @@ class MainWindow(QMainWindow):
         self.dataset_panel.load_started.connect(self._on_load_started)
         self.dataset_panel.load_failed.connect(self._on_load_failed)
         self.overview_panel.open_case_requested.connect(self._open_case)
+        if hasattr(self.filtering_panel, "open_case_requested"):
+            self.filtering_panel.open_case_requested.connect(self._open_case)
+        self._filtering_state = "idle"
+        if hasattr(self.filtering_panel, "state_changed"):
+            self.filtering_panel.state_changed.connect(self._on_filtering_state_changed)
         self.exercise_11_7_panel.open_case_requested.connect(self._open_case)
         self.rework_panel.open_case_requested.connect(self._open_case)
         self.sequence_panel.open_case_requested.connect(self._open_case)
@@ -190,6 +202,7 @@ class MainWindow(QMainWindow):
         route_shortcuts = {
             "dataset": "Ctrl+1",
             "overview": "Ctrl+2",
+            "filtering": "Ctrl+Shift+F",
             "exercise_11_7": "Ctrl+3",
             "rework": "Ctrl+4",
             "sequence": "Ctrl+5",
@@ -346,6 +359,7 @@ class MainWindow(QMainWindow):
         self.export_panel.set_store(store)
         self.about_panel.set_store(store)
         self.overview_panel.set_store(store)
+        self.filtering_panel.set_store(store)
         self.exercise_11_7_panel.set_store(store)
         self.rework_panel.set_store(store)
         self.sequence_panel.set_store(store)
@@ -371,6 +385,11 @@ class MainWindow(QMainWindow):
             self.action_bar.status.setText(f"Dataset aktif: {name}")
             self.action_bar.set_dataset_active(True)
             self.navigate("overview")
+        self._refresh_navigation_state()
+
+    def _on_filtering_state_changed(self, state: object = "idle") -> None:
+        """FilteringPanel.state_changed(str): idle/ready/running/filtered/error."""
+        self._filtering_state = str(state or "idle")
         self._refresh_navigation_state()
 
     def _open_case(self, case_id: str, row_ids: list[object]) -> None:
@@ -461,6 +480,7 @@ class MainWindow(QMainWindow):
             self.sidebar.set_status("dataset", "No data", "warning")
             for route_id in (
                 "overview",
+                "filtering",
                 "exercise_11_7",
                 "rework",
                 "sequence",
@@ -475,6 +495,18 @@ class MainWindow(QMainWindow):
 
         self.sidebar.set_status("dataset", "Ready", "ready")
         self.sidebar.set_status("overview", "Ready", "ready")
+        if getattr(self.filtering_panel, "is_placeholder", False):
+            self.sidebar.set_status("filtering", "Belum ada", "warning")
+        else:
+            filtering_states = {
+                "filtered": ("Filtered", "ready"),
+                "running": ("Running", "loading"),
+                "loading": ("Running", "loading"),
+                "saving": ("Saving", "loading"),
+                "error": ("Error", "error"),
+            }
+            text, style = filtering_states.get(self._filtering_state, ("Ready", "idle"))
+            self.sidebar.set_status("filtering", text, style)
         self._set_result_status(
             "exercise_11_7", self.exercise_11_7_panel.results(), 5
         )
@@ -542,3 +574,34 @@ class MainWindow(QMainWindow):
             "Ready" if all_ok else "Partial",
             "ready" if all_ok else "warning",
         )
+
+
+class _FilteringPlaceholder(QWidget):
+    """Ditampilkan bila panel filtering (A3) belum di-merge."""
+
+    is_placeholder = True
+
+    def __init__(self) -> None:
+        super().__init__()
+        from src.gui.common.components import EmptyState
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.addWidget(
+            EmptyState(
+                "Event Log Filtering belum tersedia",
+                "Modul src/gui/panels/filtering_panel.py (FilteringPanel) belum ada di "
+                "branch ini. Merge panel filtering untuk Soal UAS A.1-A.7.",
+            )
+        )
+        layout.addStretch(1)
+
+    def set_store(self, _store: object) -> None:
+        return None
+
+
+def _build_filtering_panel(runner):
+    """FilteringPanel(runner=...) bila tersedia; bila tidak, placeholder."""
+    if FilteringPanel is None:
+        return _FilteringPlaceholder()
+    return FilteringPanel(runner=runner)

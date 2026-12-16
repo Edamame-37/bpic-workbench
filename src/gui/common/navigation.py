@@ -35,11 +35,12 @@ class NavigationRoute:
 NAVIGATION_ROUTES: Final[tuple[NavigationRoute, ...]] = (
     NavigationRoute("dataset", "Dataset & Status", "WORKSPACE", "Ctrl+1", "Import and validate an XES event log", "dataset"),
     NavigationRoute("overview", "Overview", "WORKSPACE", "Ctrl+2", "Inspect KPIs, activities, and cases", "overview"),
+    NavigationRoute("filtering", "Event Log Filtering", "WORKSPACE", "Ctrl+Shift+F", "Filter log, process variant, dan simpan sublog XES", "analytics"),
     NavigationRoute("exercise_11_7", "Outcome Kasus", "ANALYSES", "Ctrl+3", "Analisis cycle time dan outcome setiap kasus", "analytics"),
     NavigationRoute("rework", "Analisis Rework", "ANALYSES", "Ctrl+4", "Analisis aktivitas complete yang berulang", "rework"),
     NavigationRoute("sequence", "Urutan Cancel-Accept", "ANALYSES", "Ctrl+5", "Periksa urutan event cancel dan accept", "sequence"),
     NavigationRoute("explorer", "Penelusuran Kasus", "INVESTIGATION", "Ctrl+6", "Telusuri trace lengkap dan event pembukti", "explorer"),
-    NavigationRoute("discovery", "Process Discovery", "PROCESS MINING", "Ctrl+9", "Discover Petri net models with Alpha & Inductive Miner", "analytics"),
+    NavigationRoute("discovery", "Process Discovery", "PROCESS MINING", "Ctrl+9", "Discover Petri net models with Alpha, Heuristics & Inductive Miner", "analytics"),
     NavigationRoute("visualization", "Visualisasi Model", "PROCESS MINING", "Ctrl+Shift+9", "Inspect, zoom, and export the active Petri net", "overview"),
     NavigationRoute("evaluation", "Evaluasi Model", "PROCESS MINING", "Ctrl+0", "Check soundness and four quality dimensions", "success"),
     NavigationRoute("export", "Export", "OUTPUT", "Ctrl+7", "Write summary, cases, and evidence CSV", "export"),
