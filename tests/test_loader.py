@@ -596,3 +596,84 @@ def test_f08_dataset_panel_works_with_store_lacking_f08_metadata(synthetic_store
 
     assert panel.activity_table.rowCount() == 3
     assert "case:concept:name" in panel.key_attributes.text()
+
+
+def test_uas_a1_preserves_trace_attributes_and_raw_timestamp(tmp_path: Path) -> None:
+    traces = (
+        "  <trace>\n"
+        '    <string key="concept:name" value="C_NOV"/>\n'
+        '    <int key="AMOUNT_REQ" value="15000"/>\n'
+        '    <date key="REG_DATE" value="2011-11-01T00:30:00+01:00"/>\n'
+        "    <event>\n"
+        '      <string key="concept:name" value="A_SUBMITTED"/>\n'
+        '      <date key="time:timestamp" value="2011-11-01T00:30:00+01:00"/>\n'
+        "    </event>\n"
+        "  </trace>\n"
+        "  <trace>\n"
+        '    <string key="concept:name" value="C_OCT"/>\n'
+        '    <int key="AMOUNT_REQ" value="25000"/>\n'
+        '    <date key="REG_DATE" value="2011-10-15T10:00:00+02:00"/>\n'
+        "    <event>\n"
+        '      <string key="concept:name" value="A_SUBMITTED"/>\n'
+        '      <date key="time:timestamp" value="2011-10-15T10:00:00+02:00"/>\n'
+        "    </event>\n"
+        "  </trace>\n"
+    )
+    path = _write_xes(tmp_path, "bpic_sample.xes", traces)
+    store = load_event_log(path)
+
+    assert "case:AMOUNT_REQ" in store.events.columns
+    assert "case:REG_DATE" in store.events.columns
+    assert "case:AMOUNT_REQ" in store.metadata["trace_attributes"]
+    assert "case:REG_DATE" in store.metadata["trace_attributes"]
+
+    nov_row = store.events[store.events["case:concept:name"] == "C_NOV"].iloc[0]
+    assert float(nov_row["case:AMOUNT_REQ"]) == 15000.0
+    # time:timestamp is UTC (2011-10-31 23:30:00+00:00), while _raw_timestamp keeps +01:00 (Nov 2011)
+    assert nov_row["time:timestamp"].month == 10
+    assert nov_row["_raw_timestamp"].year == 2011
+    assert nov_row["_raw_timestamp"].month == 11
+
+
+def test_uas_a1_variant_count_and_write_xes(tmp_path: Path) -> None:
+    traces = (
+        _trace_xml(
+            "C1",
+            [
+                {"concept:name": "A_SUBMITTED", "time:timestamp": "2026-01-01T08:00:00+00:00"},
+                {"concept:name": "A_DECLINED", "time:timestamp": "2026-01-01T09:00:00+00:00"},
+            ],
+        )
+        + _trace_xml(
+            "C2",
+            [
+                {"concept:name": "A_SUBMITTED", "time:timestamp": "2026-01-02T08:00:00+00:00"},
+                {"concept:name": "A_DECLINED", "time:timestamp": "2026-01-02T09:00:00+00:00"},
+            ],
+        )
+        + _trace_xml(
+            "C3",
+            [
+                {"concept:name": "A_SUBMITTED", "time:timestamp": "2026-01-03T08:00:00+00:00"},
+                {"concept:name": "A_APPROVED", "time:timestamp": "2026-01-03T09:00:00+00:00"},
+            ],
+        )
+    )
+    src_path = _write_xes(tmp_path, "variants.xes", traces)
+    store = load_event_log(src_path)
+
+    assert store.metadata["variant_count"] == 2
+    summary = get_overview(store)
+    assert summary.variant_count == 2
+    assert summary.to_dict()["variant_count"] == 2
+
+    from src.core.loader import write_xes
+
+    out_path = tmp_path / "out" / "BPIC2012_A.xes"
+    written = write_xes(store, out_path)
+    assert written.exists()
+
+    reloaded = load_event_log(written)
+    assert reloaded.metadata["case_count"] == 3
+    assert reloaded.metadata["event_count"] == 6
+    assert reloaded.metadata["variant_count"] == 2

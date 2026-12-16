@@ -8,7 +8,14 @@ from dataclasses import dataclass
 import pandas as pd
 
 from src.core.cycle_time import get_case_durations, mean_duration_days
-from src.core.event_store import ACTIVITY_COLUMN, TIMESTAMP_COLUMN, EventStore
+from src.core.event_store import (
+    ACTIVITY_COLUMN,
+    CASE_ID_COLUMN,
+    ROW_ID_COLUMN,
+    TIMESTAMP_COLUMN,
+    TRACE_POSITION_COLUMN,
+    EventStore,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +31,7 @@ class OverviewSummary:
     mean_cycle_time_days: float | None
     case_durations: pd.DataFrame
     metadata: Mapping[str, object]
+    variant_count: int = 0
     status: str = "ok"
     warnings: tuple[str, ...] = ()
 
@@ -32,6 +40,7 @@ class OverviewSummary:
             "total_cases": self.total_cases,
             "total_events": self.total_events,
             "total_activities": self.total_activities,
+            "variant_count": self.variant_count,
             "activity_frequencies": self.activity_frequencies,
             "timestamp_min": self.timestamp_min,
             "timestamp_max": self.timestamp_max,
@@ -41,6 +50,26 @@ class OverviewSummary:
             "status": self.status,
             "warnings": list(self.warnings),
         }
+
+
+def compute_variant_count(events: pd.DataFrame) -> int:
+    """Count unique process variants (ordered concept:name sequences per trace)."""
+    if events.empty:
+        return 0
+
+    ordered = events
+    if TRACE_POSITION_COLUMN in ordered.columns:
+        ordered = ordered.sort_values([CASE_ID_COLUMN, TRACE_POSITION_COLUMN], kind="stable")
+    elif ROW_ID_COLUMN in ordered.columns:
+        ordered = ordered.sort_values(ROW_ID_COLUMN, kind="stable")
+
+    traces: dict[object, list[str]] = {}
+    for case_id, activity in zip(
+        ordered[CASE_ID_COLUMN], ordered[ACTIVITY_COLUMN], strict=True
+    ):
+        traces.setdefault(case_id, []).append(str(activity))
+
+    return len({tuple(seq) for seq in traces.values()})
 
 
 def get_overview(store: EventStore) -> OverviewSummary:
@@ -71,6 +100,7 @@ def get_overview(store: EventStore) -> OverviewSummary:
             total_cases=0,
             total_events=0,
             total_activities=0,
+            variant_count=0,
             activity_frequencies=empty_activities,
             timestamp_min=None,
             timestamp_max=None,
@@ -108,6 +138,7 @@ def get_overview(store: EventStore) -> OverviewSummary:
         total_cases=total_cases,
         total_events=total_events,
         total_activities=int(len(activity_df)),
+        variant_count=compute_variant_count(events),
         activity_frequencies=activity_df,
         timestamp_min=timestamp_min,
         timestamp_max=timestamp_max,

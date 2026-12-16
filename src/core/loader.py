@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
+import gzip
 import hashlib
 from pathlib import Path
 import platform
 import sys
+import xml.etree.ElementTree as ET
 
 import pandas as pd
 import pm4py
@@ -21,9 +23,11 @@ from src.core.event_store import (
     TRACE_POSITION_COLUMN,
     EventStore,
 )
+from src.core.overview import compute_variant_count
 
 LIFECYCLE_COLUMN = "lifecycle:transition"
 RESOURCE_COLUMN = "org:resource"
+RAW_TIMESTAMP_COLUMN = "_raw_timestamp"
 REQUIRED_XES_ATTRIBUTES = (CASE_ID_COLUMN, ACTIVITY_COLUMN, TIMESTAMP_COLUMN)
 
 # Pemetaan atribut kunci F08 -> nama atribut XES yang dipakai algoritma discovery.
@@ -57,6 +61,44 @@ def _preserve_case_id(value: object) -> str:
     if isinstance(value, str):
         return value
     return str(value)
+
+
+def _parse_iso_timestamp(value: str) -> datetime:
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    return datetime.fromisoformat(text)
+
+
+def _extract_raw_event_timestamps(file_path: Path) -> list[datetime] | None:
+    """Read original timezone-aware event timestamps directly from XES/XES.GZ.
+
+    PM4Py normalizes timestamps to UTC during XES import, so we scan <event>
+    time:timestamp attributes in document order to preserve original offsets.
+    """
+    opener = gzip.open if file_path.suffix.lower() == ".gz" else open
+    timestamps: list[datetime] = []
+    in_event = False
+    try:
+        with opener(file_path, "rb") as handle:
+            for ev, elem in ET.iterparse(handle, events=("start", "end")):
+                tag = elem.tag.rsplit("}", 1)[-1]
+                if ev == "start":
+                    if tag == "event":
+                        in_event = True
+                else:
+                    if in_event and tag == "date" and elem.attrib.get("key") == TIMESTAMP_COLUMN:
+                        raw_val = elem.attrib.get("value")
+                        if raw_val is not None:
+                            timestamps.append(_parse_iso_timestamp(raw_val))
+                    elif tag == "event":
+                        in_event = False
+                        elem.clear()
+                    elif tag == "trace":
+                        elem.clear()
+    except Exception:
+        return None
+    return timestamps
 
 
 def _normalize_timestamps(raw_timestamps: list[object]) -> tuple[pd.Series, str, list[str]]:
@@ -111,6 +153,14 @@ def _extract_rows_from_legacy_log(log: Iterable[object]) -> tuple[list[dict[str,
         if trace_case_id is None:
             trace_case_id = trace_attrs.get(ACTIVITY_COLUMN)
 
+        trace_extra_attrs: dict[str, object] = {}
+        for attr_key, attr_val in trace_attrs.items():
+            key_str = str(attr_key)
+            if key_str in (CASE_ID_COLUMN, ACTIVITY_COLUMN) or attr_val is None:
+                continue
+            col_name = key_str if key_str.startswith("case:") else f"case:{key_str}"
+            trace_extra_attrs[col_name] = attr_val
+
         events_in_trace = list(trace)  # type: ignore[arg-type]
         if not events_in_trace:
             continue
@@ -138,12 +188,16 @@ def _extract_rows_from_legacy_log(log: Iterable[object]) -> tuple[list[dict[str,
                     f"Atribut wajib '{TIMESTAMP_COLUMN}' hilang atau kosong pada case '{raw_case_id}' posisi {trace_pos}."
                 )
 
+            raw_ts = event.get(TIMESTAMP_COLUMN)
             row: dict[str, object] = dict(event)
+            for col_name, attr_val in trace_extra_attrs.items():
+                row.setdefault(col_name, attr_val)
             row[CASE_ID_COLUMN] = _preserve_case_id(raw_case_id)
             row[ACTIVITY_COLUMN] = str(raw_activity)
+            row[RAW_TIMESTAMP_COLUMN] = raw_ts
             row[TRACE_POSITION_COLUMN] = trace_pos
             row[ROW_ID_COLUMN] = row_id
-            raw_timestamps.append(event.get(TIMESTAMP_COLUMN))
+            raw_timestamps.append(raw_ts)
             rows.append(row)
             row_id += 1
 
@@ -156,6 +210,7 @@ def _empty_events_dataframe() -> pd.DataFrame:
             CASE_ID_COLUMN: pd.Series(dtype="object"),
             ACTIVITY_COLUMN: pd.Series(dtype="object"),
             TIMESTAMP_COLUMN: pd.Series(dtype="datetime64[ns, UTC]"),
+            RAW_TIMESTAMP_COLUMN: pd.Series(dtype="object"),
             TRACE_POSITION_COLUMN: pd.Series(dtype="int64"),
             ROW_ID_COLUMN: pd.Series(dtype="int64"),
         }
@@ -247,6 +302,10 @@ def load_event_log(path: str | Path) -> EventStore:
         ts_min: pd.Timestamp | None = None
         ts_max: pd.Timestamp | None = None
     else:
+        raw_xes_timestamps = _extract_raw_event_timestamps(resolved_path)
+        if raw_xes_timestamps is not None and len(raw_xes_timestamps) == len(rows):
+            for idx, raw_dt in enumerate(raw_xes_timestamps):
+                rows[idx][RAW_TIMESTAMP_COLUMN] = raw_dt
         events = pd.DataFrame(rows)
         timestamps, tz_status, tz_warnings = _normalize_timestamps(raw_timestamps)
         events[TIMESTAMP_COLUMN] = timestamps
@@ -269,6 +328,13 @@ def load_event_log(path: str | Path) -> EventStore:
         else {}
     )
 
+    variant_count = compute_variant_count(events)
+    trace_attr_columns = [
+        str(col)
+        for col in events.columns
+        if str(col).startswith("case:") and str(col) != CASE_ID_COLUMN
+    ]
+
     warnings = [*tz_warnings, *attr_warnings]
     if empty_trace_count:
         warnings.append(
@@ -283,7 +349,9 @@ def load_event_log(path: str | Path) -> EventStore:
         "case_count": int(case_durations[CASE_ID_COLUMN].nunique()),
         "event_count": int(len(events)),
         "activity_count": len(activity_counts),
+        "variant_count": variant_count,
         "activities": activity_counts,
+        "trace_attributes": trace_attr_columns,
         "columns": list(events.columns),
         "key_attributes": dict(KEY_ATTRIBUTES),
         "event_order": EVENT_ORDER_DESCRIPTION,
@@ -312,3 +380,15 @@ def load_event_log(path: str | Path) -> EventStore:
         case_durations=case_durations,
         metadata=metadata,
     )
+
+
+def write_xes(source: EventStore | object, path: str | Path) -> Path:
+    """Export an EventStore or PM4Py EventLog to an XES file via pm4py.write_xes."""
+    if path is None or str(path).strip() == "":
+        raise ValueError("Path tujuan ekspor XES tidak boleh kosong.")
+
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    log = source.pm4py_log if isinstance(source, EventStore) else source
+    pm4py.write_xes(log, str(out_path))
+    return out_path.resolve()
