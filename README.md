@@ -10,7 +10,7 @@
 
 # BPIC Workbench
 
-Aplikasi desktop untuk mengimpor event log XES dengan PM4Py, menjalankan analisis Tahap 1 (general-purpose & BPIC17), melakukan process discovery (Alpha Miner & Inductive Miner), mengevaluasi soundness serta empat dimensi kualitas model, menelusuri evidence per case/event, dan mengekspor hasil ke CSV.
+Aplikasi desktop untuk mengimpor event log XES dengan PM4Py, menjalankan analisis Tahap 1 (general-purpose & BPIC17), melakukan process discovery (Alpha, Heuristics, dan Inductive Miner), mengevaluasi soundness serta empat dimensi kualitas model, menelusuri evidence per case/event, dan mengekspor hasil ke CSV.
 
 ## Prasyarat
 
@@ -81,9 +81,9 @@ Alur penggunaan:
 4. Pilih aktivitas fraud yang tepat pada Rework bila kandidat tidak terdeteksi secara tunggal, lalu jalankan 11.15 dan 11.18.
 5. Jalankan analisis Urutan Cancel-Accept.
 6. Pilih case hasil dan buka Case Explorer untuk melihat trace lengkap serta event yang disorot.
-7. Buka `Process Discovery` (`Ctrl+9`) untuk menjalankan Alpha Miner atau Inductive Miner (`noise_threshold=0.0`) pada log aktif.
+7. Buka `Process Discovery` (`Ctrl+9`) untuk menjalankan Alpha Miner, Heuristics Miner (`dependency_threshold=0.5`, `and_threshold=0.65`, `loop_two_threshold=0.5`), atau Inductive Miner (`noise_threshold=0.0`) pada log aktif. Untuk Bagian B dan C UAS, gunakan `BPIC2012_A.xes` hasil filter A.1.
 8. Buka `Visualisasi Model` (`Ctrl+Shift+9`) untuk memeriksa place, transition, arc, initial/final marking. Layout hierarkis divalidasi otomatis; gunakan zoom/pan/fit, `Relayout`, footer diagnostik, atau ekspor model ke SVG/PNG. Model padat memakai spacing fallback hingga 4.0×; kandidat yang hanya aman sebagai preview ditandai banner kuning dan tidak diklaim sebagai layout valid.
-9. Buka `Evaluasi Model` (`Ctrl+0`) untuk memeriksa soundness (F11) dan empat dimensi kualitas model: fitness, precision, generalization, dan simplicity (F12).
+9. Buka `Evaluasi Model` (`Ctrl+0`) untuk memeriksa soundness (F11), empat dimensi kualitas model (F12), dan tabel perbandingan Alpha, Heuristics, serta Inductive Miner. Jalankan dan evaluasi ketiga model pada dataset yang sama untuk melengkapi tabel.
 10. Buka Export, pilih direktori, lalu ekspor setelah delapan hasil Tahap 1 tersedia.
 
 Tombol `Reset hasil analisis` menghapus hasil turunan tetapi mempertahankan dataset aktif. Tombol `Jalankan ulang semua` memakai `EventStore` yang sudah dimuat dan tidak membaca ulang XES.

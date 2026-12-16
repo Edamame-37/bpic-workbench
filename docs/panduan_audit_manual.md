@@ -140,9 +140,9 @@ Panduan ini berisi langkah-langkah **uji manual step-by-step** untuk seluruh fit
 
 ---
 
-## 8. F09 — Process Discovery: Alpha Miner & Inductive Miner (`Ctrl+9`)
+## 8. F09 — Process Discovery: Alpha, Heuristics & Inductive Miner (`Ctrl+9`)
 
-1. Buka **Process Discovery** (`Ctrl+9`).
+1. Muat `BPIC2012_A.xes` hasil filter A.1, lalu buka **Process Discovery** (`Ctrl+9`).
 2. **Uji Alpha Miner:**
    - Pada **Konfigurasi Discovery**, pilih **`Alpha Miner`**.
    - Verifikasi label: Fungsi PM4Py = `pm4py.discover_petri_net_alpha`, Parameter aktif = `default PM4Py`.
@@ -154,14 +154,22 @@ Panduan ini berisi langkah-langkah **uji manual step-by-step** untuk seluruh fit
      - Tabel **Metadata Eksekusi** menampilkan algoritma, fungsi PM4Py, parameter, versi PM4Py, struktur Petri net, *initial marking*, dan *final marking*.
      - Tabel **Riwayat Eksekusi** mencatat baris hasil Alpha Miner.
      - Badge sidebar `Process Discovery` berubah menjadi `Alpha`, badge `Visualisasi Model` memicu render SVG (`Ready` jika Graphviz tersedia), dan badge `Evaluasi Model` berubah menjadi `Ready`.
-3. **Uji Inductive Miner:**
+3. **Uji Heuristics Miner:**
+   - Ubah pilihan algoritma menjadi **`Heuristics Miner`**.
+   - Verifikasi label: Fungsi PM4Py = `pm4py.discover_petri_net_heuristics`, Parameter aktif memuat `dependency_threshold=0.5`, `and_threshold=0.65`, dan `loop_two_threshold=0.5`.
+   - Klik **`Jalankan Discovery`**.
+   - **Expected:**
+     - Hasil baru menggantikan model aktif; tabel **Riwayat Eksekusi** kini berisi hasil Alpha dan Heuristics pada log serta urutan event yang sama.
+     - Metadata struktur menampilkan jumlah *place*, *visible transition*, *silent transition*, dan *arc*, beserta *initial/final marking*.
+     - Badge `Process Discovery` menjadi `Heuristics`.
+4. **Uji Inductive Miner:**
    - Ubah pilihan algoritma menjadi **`Inductive Miner`**.
    - Verifikasi label: Fungsi PM4Py = `pm4py.discover_petri_net_inductive`, Parameter aktif = `noise_threshold=0.0`.
    - Klik **`Jalankan Discovery`**.
    - **Expected:**
-     - Hasil baru menggantikan model aktif; tabel **Riwayat Eksekusi** kini berisi 2 baris (Alpha Miner & Inductive Miner) pada log dan urutan event yang sama.
+     - Hasil baru menggantikan model aktif; tabel **Riwayat Eksekusi** kini berisi 3 baris (Alpha, Heuristics, dan Inductive Miner) pada log dan urutan event yang sama.
      - Badge `Process Discovery` menjadi `Inductive`.
-4. **Uji opsi Subset & Reset Model:**
+5. **Uji opsi Subset & Reset Model:**
    - Centang **`Gunakan subset case`**, isi angka kecil (mis. `50`), jalankan discovery → verifikasi label subset tampil di metadata.
    - Klik **`Reset Model`** → model aktif dibersihkan, badge `Process Discovery` kembali `Idle`, `Visualisasi Model` kembali `Waiting`, dan `Evaluasi Model` kembali `Waiting`.
 
@@ -187,9 +195,9 @@ Panduan ini berisi langkah-langkah **uji manual step-by-step** untuk seluruh fit
    - Klik **`Ekspor Gambar`** lagi, ubah filter ke **PNG** (`.png`), lalu simpan.
    - Buka kedua file hasil ekspor di explorer/viewer.
    - **Expected:** Kedua file tidak kosong dan menampilkan Petri net lengkap beserta marking-nya.
-4. **Uji ulang pada Inductive Miner:**
-   - Kembali ke **Process Discovery** (`Ctrl+9`), jalankan **Inductive Miner** (`noise_threshold=0.0`), lalu buka **Visualisasi Model** (`Ctrl+Shift+9`).
-   - **Expected:** Gambar model Alpha Miner lama sudah terganti oleh model Inductive Miner (tidak *stale*).
+4. **Uji ulang pada Heuristics dan Inductive Miner:**
+   - Kembali ke **Process Discovery** (`Ctrl+9`), jalankan **Heuristics Miner**, lalu **Inductive Miner** (`noise_threshold=0.0`), dan buka **Visualisasi Model** untuk masing-masing hasil.
+   - **Expected:** Model aktif selalu terganti tanpa visualisasi *stale*. Gunakan zoom untuk memeriksa relasi `A_APPROVED`, `A_REGISTERED`, dan `A_ACTIVATED`, serta catat apakah struktur menunjukkan paralelisme atau pengurutan parsial.
 5. **Uji state kosong / error:**
    - Klik **`Reset Model`** di Discovery (atau tekan **`Reset`** di action bar bawah).
    - **Expected:** Kanvas visualisasi kembali ke *EmptyState* (`Belum ada model`), tidak menampilkan gambar model lama, dan tombol `Ekspor Gambar` serta kontrol zoom menjadi nonaktif.
@@ -209,9 +217,14 @@ Panduan ini berisi langkah-langkah **uji manual step-by-step** untuk seluruh fit
        - `Simplicity` (`pm4py.simplicity_petri_net`)
      - **Ringkasan Interpretasi Hasil:** menampilkan narasi interpretasi dinamis sesuai skor aktual.
      - Badge sidebar `Evaluasi Model` menampilkan status soundness (`Sound` / `Not Sound` / `N/A`).
-3. Kembali ke **Process Discovery** (`Ctrl+9`), jalankan **Inductive Miner**, lalu kembali ke **Evaluasi Model** (`Ctrl+0`).
-   - **Expected (Anti-stale):** Angka evaluasi Alpha Miner **sudah hilang/dibersihkan** begitu discovery baru dijalankan (tidak tertinggal sebagai hasil palsu).
-4. Klik **`Evaluasi Model`** lagi untuk mengevaluasi model Inductive Miner dan bandingkan hasilnya.
+3. Kembali ke **Process Discovery**, jalankan **Heuristics Miner**, lalu kembali ke **Evaluasi Model** dan klik **`Evaluasi Model`**.
+   - **Expected:** Kartu detail hanya menampilkan model aktif, sedangkan kolom Alpha pada tabel perbandingan tetap tersimpan untuk dataset yang sama.
+4. Ulangi discovery dan evaluasi untuk **Inductive Miner**.
+5. Verifikasi tabel **Perbandingan Tiga Model** memiliki kolom `Alpha Miner`, `Heuristics Miner`, dan `Inductive Miner`, dengan baris Soundness, Fitness, Precision, Generalization, dan Simplicity.
+   - Nilai metrik ditampilkan empat desimal.
+   - Status gagal ditampilkan sebagai `N/A` beserta alasan, bukan `0.0000` palsu.
+   - Pergantian dataset atau reset global mengosongkan seluruh rekap.
+6. Bandingkan angka aktual ketiga model. Jangan memakai angka statis sebelum hasil `BPIC2012_A.xes` diverifikasi dengan skrip UAS.
 
 ---
 
