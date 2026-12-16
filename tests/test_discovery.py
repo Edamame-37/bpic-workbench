@@ -10,6 +10,7 @@ from pm4py.objects.petri_net.obj import Marking, PetriNet
 import src.core.discovery as discovery_module
 from src.core.discovery import (
     ALPHA,
+    HEURISTICS,
     INDUCTIVE,
     DiscoveryError,
     DiscoveryResult,
@@ -33,7 +34,7 @@ def sample_store():
     })
 
 
-@pytest.mark.parametrize("algorithm", [ALPHA, INDUCTIVE])
+@pytest.mark.parametrize("algorithm", [ALPHA, HEURISTICS, INDUCTIVE])
 def test_discovery_returns_net_markings_and_metadata(algorithm):
     result = discover(sample_store(), algorithm)
     assert isinstance(result, DiscoveryResult)
@@ -50,14 +51,21 @@ def test_discovery_returns_net_markings_and_metadata(algorithm):
 
 def test_default_parameters_are_baseline():
     assert dict(discover(sample_store(), ALPHA).parameters) == {}
+    assert dict(discover(sample_store(), HEURISTICS).parameters) == {
+        "dependency_threshold": 0.5,
+        "and_threshold": 0.65,
+        "loop_two_threshold": 0.5,
+    }
     assert dict(discover(sample_store(), INDUCTIVE).parameters) == {"noise_threshold": 0.0}
     assert format_parameters({}) == "default PM4Py"
 
 
-def test_both_algorithms_receive_identical_log():
+def test_all_algorithms_receive_identical_log():
     store = sample_store()
-    alpha, inductive = discover(store, ALPHA), discover(store, INDUCTIVE)
-    assert alpha.log is inductive.log is store.pm4py_log
+    alpha = discover(store, ALPHA)
+    heuristics = discover(store, HEURISTICS)
+    inductive = discover(store, INDUCTIVE)
+    assert alpha.log is heuristics.log is inductive.log is store.pm4py_log
     sequences = [[e["concept:name"] for e in trace] for trace in alpha.log]
     assert sequences[1] == ["A", "C", "B", "D"]  # urutan asli XES, bukan sort timestamp
 
@@ -70,13 +78,14 @@ def test_inductive_noise_zero_replays_every_trace():
     assert fitness["log_fitness"] == pytest.approx(1.0)
 
 
-def test_subset_is_deterministic_and_identical_for_both_algorithms():
+def test_subset_is_deterministic_and_identical_for_all_algorithms():
     store = sample_store()
     alpha = discover(store, ALPHA, max_cases=3)
+    heuristics = discover(store, HEURISTICS, max_cases=3)
     inductive = discover(store, INDUCTIVE, max_cases=3)
     ids = lambda r: [t.attributes["concept:name"] for t in r.log]  # noqa: E731
-    assert ids(alpha) == ids(inductive) == ["c1", "c2", "c3"]
-    assert alpha.subset_label == inductive.subset_label
+    assert ids(alpha) == ids(heuristics) == ids(inductive) == ["c1", "c2", "c3"]
+    assert alpha.subset_label == heuristics.subset_label == inductive.subset_label
     assert "3 case pertama dari 5" in alpha.subset_label
     assert (alpha.case_count, alpha.total_case_count) == (3, 5)
 
@@ -110,13 +119,17 @@ def test_pm4py_exception_becomes_discovery_error(monkeypatch):
 
 def test_invalid_inputs_raise_clear_errors():
     with pytest.raises(DiscoveryError, match="tidak dikenal"):
-        discover(sample_store(), "heuristics")
+        discover(sample_store(), "unknown")
     with pytest.raises(DiscoveryError, match="kosong"):
         discover(build_empty_store(), INDUCTIVE)
     with pytest.raises(DiscoveryError, match="kosong"):
         discover(EventLog(), ALPHA)
     with pytest.raises(DiscoveryError, match="noise_threshold"):
         discover(sample_store(), INDUCTIVE, parameters={"noise_threshold": 2})
+    with pytest.raises(DiscoveryError, match="dependency_threshold"):
+        discover(sample_store(), HEURISTICS, parameters={"dependency_threshold": -0.1})
+    with pytest.raises(DiscoveryError, match="tidak dikenal"):
+        discover(sample_store(), HEURISTICS, parameters={"unexpected": 0.5})
     with pytest.raises(DiscoveryError, match="default"):
         discover(sample_store(), ALPHA, parameters={"foo": 1})
     with pytest.raises(DiscoveryError, match="minimal 1"):

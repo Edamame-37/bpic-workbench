@@ -1,8 +1,8 @@
-"""A2 - Process discovery engine (F09): Alpha Miner dan Inductive Miner via PM4Py.
+"""A2 - Process discovery engine (F09) via PM4Py.
 
 Prinsip protokol eksperimen:
 - Algoritma TIDAK dibuat sendiri; hanya memanggil fungsi discovery PM4Py.
-- Alpha Miner dan Inductive Miner menerima EventLog yang SAMA (``EventStore.pm4py_log``
+- Alpha, Heuristics, dan Inductive Miner menerima EventLog yang SAMA (``EventStore.pm4py_log``
   buatan A1, urutan event = urutan asli XES) dan preprocessing yang sama.
 - Subset berbasis case bersifat deterministik (N case pertama menurut urutan XES),
   sehingga identik untuk kedua algoritma.
@@ -27,11 +27,13 @@ from pm4py.objects.petri_net.obj import Marking, PetriNet
 from src.core.event_store import EventStore
 
 ALPHA: Final = "alpha"
+HEURISTICS: Final = "heuristics"
 INDUCTIVE: Final = "inductive"
 
 ALGORITHM_LABELS: Final[Mapping[str, str]] = MappingProxyType(
     {
         ALPHA: "Alpha Miner",
+        HEURISTICS: "Heuristics Miner",
         INDUCTIVE: "Inductive Miner",
     }
 )
@@ -39,6 +41,7 @@ ALGORITHM_LABELS: Final[Mapping[str, str]] = MappingProxyType(
 ALGORITHM_FUNCTIONS: Final[Mapping[str, str]] = MappingProxyType(
     {
         ALPHA: "pm4py.discover_petri_net_alpha",
+        HEURISTICS: "pm4py.discover_petri_net_heuristics",
         INDUCTIVE: "pm4py.discover_petri_net_inductive",
     }
 )
@@ -47,6 +50,13 @@ ALGORITHM_FUNCTIONS: Final[Mapping[str, str]] = MappingProxyType(
 DEFAULT_PARAMETERS: Final[Mapping[str, Mapping[str, Any]]] = MappingProxyType(
     {
         ALPHA: MappingProxyType({}),  # pengaturan default PM4Py
+        HEURISTICS: MappingProxyType(
+            {
+                "dependency_threshold": 0.5,
+                "and_threshold": 0.65,
+                "loop_two_threshold": 0.5,
+            }
+        ),
         INDUCTIVE: MappingProxyType({"noise_threshold": 0.0}),
     }
 )
@@ -237,6 +247,14 @@ def _call_pm4py(
     }
     if algorithm == ALPHA:
         return pm4py.discover_petri_net_alpha(log, **keys)
+    if algorithm == HEURISTICS:
+        return pm4py.discover_petri_net_heuristics(
+            log,
+            dependency_threshold=float(parameters["dependency_threshold"]),
+            and_threshold=float(parameters["and_threshold"]),
+            loop_two_threshold=float(parameters["loop_two_threshold"]),
+            **keys,
+        )
     if algorithm == INDUCTIVE:
         return pm4py.discover_petri_net_inductive(
             log,
@@ -268,6 +286,25 @@ def discover(
         if not isinstance(threshold, (int, float)) or not 0.0 <= float(threshold) <= 1.0:
             raise DiscoveryError("noise_threshold harus angka antara 0.0 dan 1.0.")
         params["noise_threshold"] = float(threshold)
+    elif algorithm == HEURISTICS:
+        expected_parameters = {
+            "dependency_threshold",
+            "and_threshold",
+            "loop_two_threshold",
+        }
+        unexpected = set(params).difference(expected_parameters)
+        if unexpected:
+            raise DiscoveryError(
+                "Heuristics Miner menerima hanya parameter threshold berikut: "
+                f"{sorted(expected_parameters)}; tidak dikenal: {sorted(unexpected)}."
+            )
+        for parameter_name in sorted(expected_parameters):
+            value = params.get(parameter_name)
+            if not isinstance(value, (int, float)) or not 0.0 <= float(value) <= 1.0:
+                raise DiscoveryError(
+                    f"{parameter_name} harus angka antara 0.0 dan 1.0."
+                )
+            params[parameter_name] = float(value)
     elif params:
         raise DiscoveryError(
             f"Alpha Miner memakai pengaturan default; parameter tidak dikenal: {sorted(params)}."
