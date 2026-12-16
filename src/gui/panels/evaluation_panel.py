@@ -6,10 +6,14 @@ from pm4py.objects.log.obj import EventLog
 from pm4py.objects.petri_net.obj import Marking, PetriNet
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QGridLayout,
+    QHeaderView,
     QHBoxLayout,
     QLabel,
     QProgressBar,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -38,6 +42,27 @@ Runner = Callable[
     ],
     object,
 ]
+
+COMPARISON_ALGORITHMS = (
+    ("alpha", "Alpha Miner"),
+    ("heuristics", "Heuristics Miner"),
+    ("inductive", "Inductive Miner"),
+)
+COMPARISON_METRICS = (
+    "Soundness",
+    "Fitness",
+    "Precision",
+    "Generalization",
+    "Simplicity",
+)
+
+
+def _algorithm_key(model_name: str) -> str | None:
+    normalized = model_name.strip().casefold()
+    for key, label in COMPARISON_ALGORITHMS:
+        if normalized.startswith(label.casefold()):
+            return key
+    return None
 
 
 def _build_interpretation_notes(result: ModelEvaluationResult) -> str:
@@ -120,6 +145,7 @@ class EvaluationPanel(QWidget):
         self._generation = 0
         self._running = False
         self.result: ModelEvaluationResult | None = None
+        self.comparison_results: dict[str, ModelEvaluationResult] = {}
 
         self.run_button = PrimaryButton("Evaluasi Model", "analytics")
         self.reset_button = SecondaryButton("Reset Evaluasi", "reset")
@@ -199,13 +225,37 @@ class EvaluationPanel(QWidget):
         metrics_grid.addWidget(self.simplicity_card, 1, 1)
         self.quality_section.body.addLayout(metrics_grid)
 
+        self.comparison_section = SectionCard(
+            "Perbandingan Tiga Model",
+            "Rekap evaluasi model pada dataset aktif. Jalankan dan evaluasi setiap algoritma untuk melengkapi tabel.",
+        )
+        self.comparison_table = QTableWidget(
+            len(COMPARISON_METRICS), len(COMPARISON_ALGORITHMS) + 1
+        )
+        self.comparison_table.setHorizontalHeaderLabels(
+            ["Parameter", *(label for _key, label in COMPARISON_ALGORITHMS)]
+        )
+        self.comparison_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.comparison_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.NoSelection
+        )
+        self.comparison_table.verticalHeader().setVisible(False)
+        self.comparison_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.comparison_table.setMinimumHeight(220)
+        self.comparison_section.body.addWidget(self.comparison_table)
+        self._render_comparison()
+
         # Ringkasan Interpretasi Hasil
         self.interpretation_card = SectionCard(
             "Ringkasan Interpretasi Hasil",
             "Penjelasan makna hasil soundness dan keempat dimensi kualitas untuk model aktif.",
         )
         self.interpretation_label = QLabel(
-            "Jalankan evaluasi pada model hasil Alpha Miner atau Inductive Miner untuk menampilkan interpretasi."
+            "Jalankan evaluasi pada model hasil Alpha, Heuristics, atau Inductive Miner untuk menampilkan interpretasi."
         )
         self.interpretation_label.setWordWrap(True)
         self.interpretation_label.setTextInteractionFlags(
@@ -230,6 +280,7 @@ class EvaluationPanel(QWidget):
         layout.addWidget(self._embedded_actions)
         layout.addWidget(self.soundness_card)
         layout.addWidget(self.quality_section)
+        layout.addWidget(self.comparison_section)
         layout.addWidget(self.interpretation_card)
         layout.addStretch(1)
 
@@ -263,7 +314,7 @@ class EvaluationPanel(QWidget):
         self._fm = fm
         self._model_name = model_name.strip()
         self._log_override = log_override
-        self.reset()
+        self._reset_active_result()
         if auto_run and self._has_ready_inputs():
             self.run()
 
@@ -272,13 +323,18 @@ class EvaluationPanel(QWidget):
         self._im = None
         self._fm = None
         self._model_name = ""
-        self.reset()
+        self._reset_active_result()
         clean_reason = reason.strip() or "Process discovery gagal dijalankan."
         self.status_banner.set_error(
             f"Evaluasi dibatalkan karena discovery gagal: {clean_reason}"
         )
 
     def reset(self) -> None:
+        self.comparison_results.clear()
+        self._render_comparison()
+        self._reset_active_result()
+
+    def _reset_active_result(self) -> None:
         self._generation += 1
         self._running = False
         self.progress.setVisible(False)
@@ -289,7 +345,7 @@ class EvaluationPanel(QWidget):
 
         self._reset_metric_cards()
         self.interpretation_label.setText(
-            "Jalankan evaluasi pada model hasil Alpha Miner atau Inductive Miner untuk menampilkan interpretasi."
+            "Jalankan evaluasi pada model hasil Alpha, Heuristics, atau Inductive Miner untuk menampilkan interpretasi."
         )
 
         model_label = self._model_name or "Belum dipilih"
@@ -300,7 +356,7 @@ class EvaluationPanel(QWidget):
             self.context_label.setText("Model aktif: Belum ada  |  PM4Py: -")
         elif not self._has_model():
             self.status_banner.set_idle(
-                "Dataset siap. Jalankan Alpha Miner atau Inductive Miner untuk mengevaluasi model."
+                "Dataset siap. Jalankan Alpha, Heuristics, atau Inductive Miner untuk mengevaluasi model."
             )
             self.context_label.setText("Model aktif: Menunggu hasil discovery  |  PM4Py: -")
         else:
@@ -320,7 +376,7 @@ class EvaluationPanel(QWidget):
             return
         if not self._has_model():
             self.status_banner.set_warning(
-                "Belum ada model Petri net aktif. Jalankan Alpha Miner atau Inductive Miner terlebih dahulu."
+                "Belum ada model Petri net aktif. Jalankan Alpha, Heuristics, atau Inductive Miner terlebih dahulu."
             )
             return
 
@@ -449,6 +505,10 @@ class EvaluationPanel(QWidget):
 
     def _apply_result(self, res: ModelEvaluationResult) -> None:
         self.result = res
+        algorithm_key = _algorithm_key(res.model_name or self._model_name)
+        if algorithm_key is not None:
+            self.comparison_results[algorithm_key] = res
+            self._render_comparison()
         model_label = res.model_name or self._model_name or "Model Aktif"
         self.context_label.setText(
             f"Model aktif: {model_label}  |  Case dievaluasi: {res.case_count:,}  |  "
@@ -492,6 +552,38 @@ class EvaluationPanel(QWidget):
             self.status_banner.set_success(
                 f"Evaluasi '{model_label}' berhasil diselesaikan (Soundness: {res.soundness.status})."
             )
+
+    def _render_comparison(self) -> None:
+        for row, metric_name in enumerate(COMPARISON_METRICS):
+            self.comparison_table.setItem(row, 0, QTableWidgetItem(metric_name))
+            for column, (algorithm_key, _label) in enumerate(
+                COMPARISON_ALGORITHMS, start=1
+            ):
+                result = self.comparison_results.get(algorithm_key)
+                text, tooltip = self._comparison_value(result, metric_name)
+                item = QTableWidgetItem(text)
+                if tooltip:
+                    item.setToolTip(tooltip)
+                self.comparison_table.setItem(row, column, item)
+
+    @staticmethod
+    def _comparison_value(
+        result: ModelEvaluationResult | None,
+        metric_name: str,
+    ) -> tuple[str, str]:
+        if result is None:
+            return "Belum dievaluasi", ""
+        if metric_name == "Soundness":
+            return result.soundness.status, result.soundness.diagnostic_text
+        metric = {
+            "Fitness": result.fitness,
+            "Precision": result.precision,
+            "Generalization": result.generalization,
+            "Simplicity": result.simplicity,
+        }[metric_name]
+        if metric.status != "ok":
+            return "N/A", metric.reason
+        return metric.format_value(4), ""
 
     def _apply_fatal_error(self, exc: Exception) -> None:
         self.result = None

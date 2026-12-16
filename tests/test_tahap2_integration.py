@@ -8,7 +8,7 @@ import time
 from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QApplication
 
-from src.core.discovery import ALPHA, INDUCTIVE
+from src.core.discovery import ALPHA, HEURISTICS, INDUCTIVE
 from src.gui.main_window import MainWindow
 from tests.test_loader import _trace_xml, _write_xes
 
@@ -111,6 +111,27 @@ def test_tahap2_f08_f09_f10_f11_f12_and_anti_stale_lifecycle(
         assert alpha_eval is not None
         assert alpha_eval.soundness.status in {"Sound", "Not Sound", "N/A"}
         assert window.sidebar.item("evaluation").badge.text() == alpha_eval.soundness.status
+        assert "alpha" in window.evaluation_panel.comparison_results
+
+        # F09-F12: jalankan dan evaluasi Heuristics Miner pada log yang sama.
+        window.navigate("discovery")
+        heuristics_idx = window.discovery_panel.algorithm_combo.findData(HEURISTICS)
+        window.discovery_panel.algorithm_combo.setCurrentIndex(heuristics_idx)
+        window.discovery_panel.run()
+        _wait_for_workers(window)
+
+        assert window.discovery_panel.result is not None
+        assert window.discovery_panel.result.algorithm == HEURISTICS
+        assert "Heuristics Miner" in window.petri_net_panel.model_label.text()
+        assert window.evaluation_panel.result is None
+
+        window.evaluation_panel.run()
+        _wait_for_workers(window)
+        assert window.evaluation_panel.result is not None
+        assert set(window.evaluation_panel.comparison_results) == {
+            "alpha",
+            "heuristics",
+        }
 
         # Anti-stale: ganti ke Inductive Miner membersihkan evaluasi lama
         window.navigate("discovery")
@@ -131,6 +152,16 @@ def test_tahap2_f08_f09_f10_f11_f12_and_anti_stale_lifecycle(
         window.evaluation_panel.run()
         _wait_for_workers(window)
         assert window.evaluation_panel.result is not None
+        assert set(window.evaluation_panel.comparison_results) == {
+            "alpha",
+            "heuristics",
+            "inductive",
+        }
+        for column in range(1, 4):
+            assert (
+                window.evaluation_panel.comparison_table.item(0, column).text()
+                != "Belum dievaluasi"
+            )
 
         # Anti-stale: reset global membersihkan hasil discovery & evaluasi tetapi menjaga store
         window.action_bar.reset_button.click()
@@ -139,6 +170,7 @@ def test_tahap2_f08_f09_f10_f11_f12_and_anti_stale_lifecycle(
         assert not window.petri_net_panel.has_model()
         assert window.petri_net_panel.state == "empty"
         assert window.evaluation_panel.result is None
+        assert window.evaluation_panel.comparison_results == {}
         assert window.sidebar.item("discovery").badge.text() == "Idle"
         assert window.sidebar.item("visualization").badge.text() == "Waiting"
         assert window.sidebar.item("evaluation").badge.text() == "Waiting"

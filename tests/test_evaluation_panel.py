@@ -4,12 +4,43 @@ import pm4py
 from PySide6.QtWidgets import QApplication
 import pytest
 
+from src.core.evaluation import (
+    ModelEvaluationResult,
+    QualityMetric,
+    SoundnessEvaluation,
+)
 from src.core.evaluation import to_pm4py_event_log
+import src.gui.panels.evaluation_panel as evaluation_panel_module
 from src.gui.panels.evaluation_panel import EvaluationPanel
 from src.gui.worker import WorkerManager
 from tests.test_evaluation import build_store, build_unsound_petri_net
 
 _app = QApplication.instance() or QApplication([])
+
+
+def _comparison_result(
+    model_name: str,
+    *,
+    soundness: str = "Sound",
+    score: float = 0.9,
+) -> ModelEvaluationResult:
+    is_sound = {"Sound": True, "Not Sound": False, "N/A": None}[soundness]
+    return ModelEvaluationResult(
+        soundness=SoundnessEvaluation(
+            status=soundness,
+            is_sound=is_sound,
+            diagnostics=("diagnostic",) if soundness == "Not Sound" else (),
+            reason="timeout" if soundness == "N/A" else "",
+        ),
+        fitness=QualityMetric("Fitness", score),
+        precision=QualityMetric("Precision", score - 0.1),
+        generalization=QualityMetric("Generalization", score - 0.2),
+        simplicity=QualityMetric("Simplicity", score - 0.3),
+        pm4py_version=str(pm4py.__version__),
+        case_count=3,
+        event_count=12,
+        model_name=model_name,
+    )
 
 
 def _sample_store_and_inductive_model():
@@ -146,9 +177,45 @@ def test_anti_stale_state_on_model_switch_discovery_failure_and_store_change() -
     assert panel.fitness_card.value.text() == "N/A"
 
 
-def test_background_worker_manager_and_embedded_mode() -> None:
+def test_comparison_table_accumulates_three_algorithms_and_resets_per_dataset() -> None:
+    store, net, im, fm = _sample_store_and_inductive_model()
+    panel = EvaluationPanel()
+    panel.set_store(store)
+
+    for column in range(1, 4):
+        assert panel.comparison_table.item(0, column).text() == "Belum dievaluasi"
+
+    results = (
+        _comparison_result("Alpha Miner (default PM4Py)", soundness="Not Sound"),
+        _comparison_result("Heuristics Miner (dependency_threshold=0.5)"),
+        _comparison_result("Inductive Miner (noise_threshold=0.0)", score=1.0),
+    )
+    for result in results:
+        panel._apply_result(result)
+
+    assert set(panel.comparison_results) == {"alpha", "heuristics", "inductive"}
+    assert panel.comparison_table.item(0, 1).text() == "Not Sound"
+    assert panel.comparison_table.item(0, 1).toolTip() == "diagnostic"
+    assert panel.comparison_table.item(1, 2).text() == "0.9000"
+    assert panel.comparison_table.item(1, 3).text() == "1.0000"
+
+    panel.set_discovered_model(net, im, fm, model_name="Alpha Miner")
+    assert len(panel.comparison_results) == 3
+
+    panel.set_store(None)
+    assert panel.comparison_results == {}
+    assert panel.comparison_table.item(0, 1).text() == "Belum dievaluasi"
+
+
+def test_background_worker_manager_and_embedded_mode(monkeypatch) -> None:
     store, net, im, fm = _sample_store_and_inductive_model()
     worker_manager = WorkerManager()
+    expected = _comparison_result("Inductive Miner")
+    monkeypatch.setattr(
+        evaluation_panel_module,
+        "evaluate_model",
+        lambda *_args, **_kwargs: expected,
+    )
 
     panel = EvaluationPanel(runner=worker_manager.run, show_header=False)
     assert panel.header.isHidden()
